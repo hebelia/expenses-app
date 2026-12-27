@@ -130,6 +130,15 @@ class Puente {
         });
     }
 
+    /** Dólar cripto de un día, o el de ahora si "dia" está vacío. */
+    @JavascriptInterface
+    public void cotizar(int id, String dia) {
+        RED.execute(() -> {
+            MercadoPago.Respuesta r = Cotizacion.pedir(dia);
+            llamar("puenteResponder(" + id + "," + r.codigo + "," + JSONObject.quote(r.texto) + ")");
+        });
+    }
+
     @JavascriptInterface
     public void avisar(String destino, String titulo, String texto) {
         avisar(contexto, destino, titulo, texto);

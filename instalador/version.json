@@ -1,7 +1,7 @@
 {
-  "codigo": 3,
-  "nombre": "1.0-beta3",
-  "archivo": "mis-gastos-1.0-beta3.apk",
-  "sha256": "10c411dc06aa768c7d155163bcc8a5dc37fab0e5d9753d4082282178e05a153b",
-  "novedades": "Más color, dibujos y juego. Reconoce más comercios y puedes importar un reporte."
+  "codigo": 4,
+  "nombre": "1.0-beta4",
+  "archivo": "mis-gastos-1.0-beta4.apk",
+  "sha256": "fc7310d73bf3b3ff983243c83ffb5bc55f619c42ee65736ccd022a3032135603",
+  "novedades": "Nueva pestaña Ingresos: tu sueldo en dólares pasado a pesos, tu ahorro y una meta."
 }

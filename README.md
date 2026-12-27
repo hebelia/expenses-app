@@ -3,7 +3,7 @@
   <img src="docs/portada-light.png" alt="Mis gastos: tus gastos de Mercado Pago, ordenados solos">
 </picture>
 
-<h3 align="center"><a href="https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta3.apk">⬇️ Descargar para Android</a></h3>
+<h3 align="center"><a href="https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta4.apk">⬇️ Descargar para Android</a></h3>
 <p align="center">Gratis · Android 8 o más nuevo · Versión beta</p>
 
 **Mis gastos** lee tu cuenta de Mercado Pago (Argentina) y ordena tus gastos e ingresos. No tienes que anotar ni exportar nada.
@@ -16,18 +16,20 @@
 - 📄 **También importa** el reporte de Mercado Pago en CSV.
 - 📊 **Te muestra cómo vienes** en el mes, el año o las fechas que elijas.
 - 💡 **Te da consejos** y avisa si te acercas a un límite.
+- 💵 **Pasa tu sueldo en dólares a pesos** una vez por mes, con el dólar cripto. Es una estimación.
+- 🐷 **Sigue tu ahorro** y tu avance hacia una meta.
 - 👥 **Divide gastos** a medias, según los ingresos o como prefieras.
 - 🌗 **Modo claro y oscuro.**
 
-| Inicio | Actividad | Compartido | Preguntas |
+| Inicio | Ingresos | Compartido | Preguntas |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/resumen-light.png" width="200" alt="Resumen del mes con gráfico"> | <img src="docs/gastos-light.png" width="200" alt="Lista de movimientos por día"> | <img src="docs/compartido-dark.png" width="200" alt="Gastos divididos con otra persona, en modo oscuro"> | <img src="docs/preguntas-dark.png" width="200" alt="Pregunta para ordenar un gasto, en modo oscuro"> |
+| <img src="docs/resumen-light.png" width="200" alt="Resumen del mes con gráfico"> | <img src="docs/ingresos-light.png" width="200" alt="Sueldo en dólares pasado a pesos"> | <img src="docs/compartido-dark.png" width="200" alt="Gastos divididos con otra persona, en modo oscuro"> | <img src="docs/preguntas-dark.png" width="200" alt="Pregunta para ordenar un gasto, en modo oscuro"> |
 
 <p align="center"><sub>Los datos de las imágenes son inventados.</sub></p>
 
 ## Cómo instalarla
 
-1. En tu Android, toca **[Descargar](https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta3.apk)**.
+1. En tu Android, toca **[Descargar](https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta4.apk)**.
 2. Abre el archivo y toca **Instalar**. Android avisa que no conoce la app porque no viene de Google Play.
 3. Toca **Probar con datos inventados** para conocerla sin conectar nada.
 
@@ -49,7 +51,7 @@ Después **se actualiza desde la app**. La primera vez, Android te pide permiso.
 - **Tus datos quedan en tu móvil.** No hay servidor propio, publicidad ni seguimiento.
 - **Tu clave se guarda cifrada** con el sistema de seguridad de Android.
 - **La app solo consulta.** No puede pagar ni transferir: el [código](app/android/app/src/main/java/ar/misgastos/app/MercadoPago.java) lo bloquea.
-- Se conecta únicamente a **Mercado Pago**, para leer, y a **GitHub**, para buscar versiones nuevas.
+- Se conecta únicamente a **Mercado Pago**, para leer; a **GitHub**, para buscar versiones nuevas; y a [DolarApi](https://dolarapi.com) y [ArgentinaDatos](https://argentinadatos.com), para saber el valor del dólar. A estos dos no les manda ningún dato tuyo.
 - Solo instala versiones con **la misma firma** que la original.
 
 <details>

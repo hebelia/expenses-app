@@ -2,6 +2,7 @@
 const ICONOS_LETRA = {
   "account_balance": "\ue84f",
   "account_balance_wallet": "\ue850",
+  "account_circle": "\uf20b",
   "add_card": "\ueb86",
   "arrow_downward": "\ue5db",
   "arrow_forward": "\ue5c8",
@@ -17,11 +18,14 @@ const ICONOS_LETRA = {
   "close": "\ue5cd",
   "contrast": "\ueb37",
   "credit_card": "\ue8a1",
+  "currency_exchange": "\ueb70",
   "dark_mode": "\ue51c",
   "directions_car": "\ueff7",
+  "edit": "\uf097",
   "emoji_events": "\uea23",
   "expand_more": "\ue5cf",
   "favorite": "\ue87e",
+  "flag": "\uf0c6",
   "group": "\uea21",
   "help": "\ue8fd",
   "home": "\ue9b2",
@@ -56,5 +60,6 @@ const ICONOS_LETRA = {
   "tune": "\ue429",
   "undo": "\ue166",
   "upload_file": "\ue9fc",
-  "warning": "\uf083"
+  "warning": "\uf083",
+  "work": "\ue943"
 };

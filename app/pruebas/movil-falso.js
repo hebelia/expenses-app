@@ -11,6 +11,7 @@ function crearMovilFalso(red) {
       pedidos.push({ ruta, cuerpo });
       Promise.resolve(red({ ruta, cuerpo, clave: nueva || clave })).then(([c, t]) => listo(c, typeof t === 'string' ? t : JSON.stringify(t)));
     },
+    cotizar(listo, dia) { Promise.resolve(red({ ruta: '/dolar/' + dia, cuerpo: '', clave: '' })).then(([c, t]) => listo(c, typeof t === 'string' ? t : JSON.stringify(t))); },
     avisar: (...a) => avisos.push(a),
     permisoAvisos: () => true, pedirPermisoAvisos() {}, programar() {}, version: () => '{"activo":false,"nombre":"demo","estado":"","nueva":null}', buscarVersion() {}, actualizar() {}, elegirArchivo() {}, terminar() {}, abrir() {}, tema() {},
   };

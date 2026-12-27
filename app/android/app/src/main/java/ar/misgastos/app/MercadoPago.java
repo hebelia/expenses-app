@@ -62,7 +62,7 @@ final class MercadoPago {
         }
     }
 
-    private static String texto(InputStream i) throws IOException {
+    static String texto(InputStream i) throws IOException {
         if (i == null) return "";
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         byte[] b = new byte[16_384];

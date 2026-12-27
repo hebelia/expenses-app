@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -28,6 +28,7 @@ function mpFalso(s) {
     const u = new URL('https://mp' + p.ruta), r = u.pathname;
     if (s.rechaza) return resp(401, {});
     if (s.sinRed) return resp(0, '');
+    if (r.startsWith('/dolar/')) { (s.dolares = s.dolares || []).push(r.slice(7)); return s.sinDolar ? resp(0, '') : resp(200, { compra: r === '/dolar/' ? 1700 : 1600, venta: 1800 }); }
     if (r === '/users/me') return resp(200, { id: 777, tags: s.prueba ? ['test_user'] : ['normal'] });
     if (r === '/v1/payments/search') {
       if (s.caidaPagos) return resp(500, {});
@@ -406,4 +407,68 @@ test('las medallas salen de los datos', () => {
   assert.equal(l.menos, undefined);
   a.apiLimite({ categoria: 'super', monto: '10000' });
   assert.equal(a.apiEstado().logros.find(x => x.id === 'limites').avance, 1);
+});
+
+// Sueldo inventado: 2000 + 100 de reintegro, llegan 2090.
+const SUELDO = { monto: '2000', reembolso: '100', recibido: '2090', dia: '5', aPesos: true, anteriores: false };
+
+test('sueldo en dólares: fija el valor el día de cobro y no suma dos veces lo que se cambió', async () => {
+  const s = {}, a = app(mpFalso(s));
+  a.apiImportar({ nombre: '', texto: REPORTE });
+  let e = await a.apiSueldo(SUELDO);
+  assert.deepEqual(s.dolares, ['2026-12-05']);
+  assert.equal(e.ingresos.deSueldo, 1990 * 1600);
+  assert.equal(e.ingresos.cambiado, 100000);
+  assert.equal(e.ingresos.deOtros, 5300.5);
+  assert.equal(e.entra, 1990 * 1600 + 5300.5);
+  assert.deepEqual([e.ingresos.meses[0].comision, e.ingresos.meses[0].neto, e.ingresos.meses[0].previsto], [10, 1990, false]);
+  await a.apiSincronizar();
+  assert.equal(s.dolares.length, 1);
+  // Un aumento cambia el mes que viene, no los ya cobrados.
+  a.reloj.t = '2027-01-10T15:00:00Z';
+  e = await a.apiSueldo({ ...SUELDO, monto: '3000', recibido: '3090', anteriores: true });
+  assert.deepEqual(e.ingresos.meses.map(m => m.neto), [1990, 2990]);
+  e = a.apiSueldoMes({ cual: '2026-12', recibido: '2080', valor: '1650', mes: '2026-12' });
+  assert.equal(e.ingresos.deSueldo, 1980 * 1650);
+  e = await a.apiSueldo({ quitar: true, mes: '2026-12' });
+  assert.equal(e.entra, 105300.5);
+});
+
+test('antes del día de cobro es una previsión, que después queda fija', async () => {
+  const s = {}, a = app(mpFalso(s));
+  a.apiImportar({ nombre: '', texto: REPORTE });
+  let e = await a.apiSueldo({ ...SUELDO, dia: '31' });
+  assert.deepEqual([e.ingresos.meses[0].previsto, e.ingresos.meses[0].valor], [true, 1700]);
+  a.reloj.t = '2027-01-02T15:00:00Z';
+  e = await a.apiSincronizar('2026-12');
+  assert.deepEqual([e.ingresos.meses[0].previsto, e.ingresos.meses[0].valor, e.ingresos.meses[0].fecha], [false, 1600, '2026-12-31']);
+  assert.equal(e.ingresos.meses[1].previsto, true);
+});
+
+test('sin internet el sueldo espera, y los datos raros se rechazan', async () => {
+  const s = { sinDolar: true }, a = app(mpFalso(s));
+  a.apiImportar({ nombre: '', texto: REPORTE });
+  assert.equal((await a.apiSueldo(SUELDO)).ingresos.meses.length, 0);
+  s.sinDolar = false;
+  assert.equal((await a.apiSincronizar()).ingresos.meses.length, 1);
+  await assert.rejects(a.apiSueldo({ ...SUELDO, recibido: '5000' }), /más que tu sueldo/);
+  await assert.rejects(a.apiSueldo({ ...SUELDO, dia: '40' }), /1 a 31/);
+});
+
+test('meta de ahorro: suma lo que quedó en los meses cerrados', async () => {
+  const dia = (id, d, monto, x) => pago(id, { date_approved: d + 'T15:00:00Z', transaction_amount: monto, ...x });
+  const entra = { collector_id: 777, payer: { id: 5 }, operation_type: 'money_transfer', description: '' };
+  const a = app(mpFalso({ busqueda: [dia(1, '2026-12-01', 1000, entra), dia(2, '2026-12-10', 400), dia(3, '2027-01-02', 900, entra), dia(4, '2027-01-03', 100)] }));
+  await a.apiGuardarClave(TOKEN); await a.sincronizar();
+  a.apiMeta({ nombre: 'Viaje', monto: '3000', moneda: 'ARS', inicial: '200' });
+  a.reloj.t = '2027-01-10T15:00:00Z';
+  const m = a.apiEstado().ingresos.meta;
+  assert.deepEqual([m.llevas, m.camino, m.falta, m.faltanMeses], [800, 800, 2200, 4]);
+  assert.equal(a.apiMeta({ quitar: true }).ingresos.meta, null);
+});
+
+test('una transferencia desde un banco se reconoce igual por la consulta que por el reporte', async () => {
+  const a = app(mpFalso({ busqueda: [pago(11, { transaction_amount: 100000, collector_id: 777, payer: { id: 5 }, operation_type: 'money_transfer', payment_type_id: 'bank_transfer', description: 'Bank Transfer' })] }));
+  await a.apiGuardarClave(TOKEN); await a.sincronizar();
+  assert.equal((await a.apiSueldo({ ...SUELDO, mes: '2026-12' })).ingresos.cambiado, 100000);
 });

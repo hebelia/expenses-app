@@ -11,6 +11,11 @@ const Movil = (function () {
     if (listo) listo(codigo, texto);
   };
   const m = {
+    cotizar(listo, dia) {
+      const id = ++ultimo;
+      esperando[id] = listo;
+      Nativo.cotizar(id, dia);
+    },
     pedir(listo, ruta, cuerpo, claveNueva) {
       const id = ++ultimo;
       esperando[id] = listo;

@@ -36,6 +36,8 @@ const CATEGORIAS = [
   { id: 'devoluciones', nombre: 'Devoluciones', clase: 'ingreso' },
   { id: 'otros_ingresos', nombre: 'Otros ingresos', clase: 'ingreso' },
   { id: 'propio', nombre: 'Entre mis cuentas', clase: 'neutro' },
+  { id: 'cambio', nombre: 'Cambio de dólares', clase: 'neutro', solo: 'entra' },
+  { id: 'empresa', nombre: 'Lo paga la empresa', clase: 'neutro', solo: 'sale' },
 ];
 
 // Se busca la palabra completa en el nombre del comercio y su rubro, sin acentos. Gana la primera.
@@ -230,7 +232,7 @@ function deApi_(p, yo) {
     monto: redondear_(estado === 'ok' ? total - devuelto : total), moneda: p.currency_id || 'ARS',
     descripcion: texto_(p.description), rubro: texto_(negocio.branch),
     contraparte: entra ? (paga === cobra ? '' : paga) : cobra,
-    operacion: entra && paga === cobra && p.operation_type === 'money_transfer' ? 'account_fund' : texto_(p.operation_type),
+    operacion: entra && p.payment_type_id === 'bank_transfer' ? 'bank_transfer' : entra && paga === cobra && p.operation_type === 'money_transfer' ? 'account_fund' : texto_(p.operation_type),
     estado: estado, fuente: 'pagos', detalle: 'si',
   };
 }
@@ -336,13 +338,14 @@ function regla_(m, reglas) { return reglas[m.tipo + '|' + (llave_(m) || grupo_(m
 function esTransferencia_(m) { return /transfer|payout|withdraw/.test(m.operacion); }
 
 /** Devuelve [categoria, origen]. Categoría vacía = hay que preguntar. */
-function clasificar_(m, reglas) {
+function clasificar_(m, reglas, sueldo) {
   const suya = regla_(m, reglas);
   if (suya) return [suya.categoria, 'regla'];
   if (/^(impuesto|comision)$/.test(m.operacion)) return ['impuestos', 'auto'];
   if (DEVOLUCION.test(m.operacion)) return m.tipo === 'entra' ? ['devoluciones', 'auto'] : ['', ''];
   const t = normal_(m.descripcion + ' ' + m.rubro);
   if (/investment|rendimiento/.test(m.operacion) || /(^| )rendimientos?( |$)/.test(t)) return [m.tipo === 'entra' ? 'rendimientos' : 'propio', 'auto'];
+  if (esCambio_(m, sueldo)) return ['cambio', 'auto'];
   if (m.tipo === 'entra') return ['otros_ingresos', 'auto'];
   if (!esTransferencia_(m)) {
     for (const [cat, re] of PALABRAS) if (re.test(t)) return [cat, 'auto'];
@@ -358,11 +361,11 @@ function reglas_(cuenta) {
 }
 
 function categorizarTodo_(movs, cuenta) {
-  const reglas = reglas_(cuenta), personas = leer_('personas'), mes = dia_(ahora_()).slice(0, 7);
+  const reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo, personas = leer_('personas'), mes = dia_(ahora_()).slice(0, 7);
   movs.forEach(m => {
     if (m.cuenta !== cuenta || m.detalle === 'falta') return;
     if (m.origen !== 'manual') {
-      const r = clasificar_(m, reglas);
+      const r = clasificar_(m, reglas, sueldo);
       m.categoria = r[0];
       m.origen = r[1];
     }
@@ -476,6 +479,7 @@ function sincronizar() {
 
 async function leerTodo_() {
   if (esEjemplo_()) { cargarEjemplo_(); return; }
+  try { await actualizarDolar_(cuenta_()); } catch (e) { /* se intenta en la próxima lectura */ }
   if (!Movil.hayClave()) return; // solo hay reportes importados
   // Desde esta versión se aprovechan más datos del reporte: se vuelve a pedir una vez.
   if (prop_('FORMATO') !== '2') {
@@ -578,7 +582,7 @@ function acumulado_(movs, p, hoy) {
   return { largo: dias_(p.desde, p.hasta), actual: serie(p, hoy), previo: hayDatos_(movs, p.previo) ? serie(p.previo, hoy) : [] };
 }
 /** El período anterior solo sirve para comparar si la app tiene datos desde su comienzo. */
-function hayDatos_(movs, q) { return movs.some(m => dia_(m.fecha) <= masDias_(q.desde, 3)); }
+function hayDatos_(movs, q) { return movs.some(m => !m.calculado && dia_(m.fecha) <= masDias_(q.desde, 3)); }
 
 function porMes_(movs) {
   const r = {};
@@ -699,7 +703,7 @@ function consejos_(movs, limites, hoy, reglas) {
   if (subs.length >= 2) lista.push({ peso: 50, titulo: 'Tienes ' + subs.length + ' cobros de suscripciones', texto: 'Suman ' + pesos_(suma_(subs)) + ' este mes. Cancela las que no uses.' });
 
   // Categoría que creció frente a los mismos días del mes pasado, solo si ese mes está completo.
-  const primera = movs.map(x => dia_(x.fecha)).sort()[0] || hoy;
+  const primera = movs.filter(x => !x.calculado).map(x => dia_(x.fecha)).sort()[0] || hoy;
   if (dia >= 5 && primera <= previo + '-04') {
     const antesIgual = gastosPorCategoria_(antes.filter(x => Number(dia_(x.fecha).slice(8)) <= dia));
     const minimo = suma_(antes) * 0.03;
@@ -722,7 +726,7 @@ function consejos_(movs, limites, hoy, reglas) {
 /** Medallas del mes. "avance" va de 0 a 1. Solo premian: nunca restan ni retan. */
 function logros_(movs, p, hoy, limites) {
   if (p.tipo !== 'mes') return [];
-  const suyos = entre_(movs, p).filter(m => m.estado === 'ok' && m.detalle !== 'falta'), gastos = suyos.filter(m => clase_(m) === 'gasto');
+  const suyos = entre_(movs, p).filter(m => m.estado === 'ok' && !m.calculado && m.detalle !== 'falta'), gastos = suyos.filter(m => clase_(m) === 'gasto');
   if (!suyos.length) return [];
   const hasta = hoy < p.hasta ? hoy : p.hasta, conGasto = {};
   gastos.forEach(m => { conGasto[dia_(m.fecha)] = true; });
@@ -743,6 +747,161 @@ function logros_(movs, p, hoy, limites) {
   return l;
 }
 
+// ---------------------------------------------------------------- Ingresos en dólares y ahorro
+
+/*
+ * ingresos: { [cuenta]: { sueldo, meses, meta } }
+ *   sueldo: { monto, reembolso, recibido, dia, desde, aPesos }   en dólares; "recibido" es lo que llega después de la comisión
+ *   meses:  { "2026-12": { recibido, reembolso, monto, valor, fecha, fija, manual } }   lo de cada mes queda guardado: no cambia después
+ *   meta:   { nombre, monto, moneda, inicial, desde }
+ * El sueldo de cada mes se suma como un movimiento calculado, que no se guarda con los de Mercado Pago.
+ */
+function ingresos_(cuenta) { return Object.assign({ sueldo: null, meses: {}, meta: null }, JSON.parse(Movil.leer('ingresos') || '{}')[cuenta]); }
+function guardarIngresos_(cuenta, i) {
+  const todo = JSON.parse(Movil.leer('ingresos') || '{}');
+  todo[cuenta] = i;
+  guardar_('ingresos', todo);
+}
+function diaDeCobro_(mes, dia) { const fin = finDeMes_(mes); return Math.min(dia, Number(fin.slice(8))) === Number(fin.slice(8)) ? fin : mes + '-' + ('0' + dia).slice(-2); }
+function mesesEntre_(desde, hasta) {
+  const l = [];
+  for (let m = hasta; m >= desde && l.length < 14; m = mesAnterior_(m)) l.push(m);
+  return l;
+}
+
+/** Dólar cripto en pesos, a lo que se vende. "dia" vacío = ahora. Es una consulta pública: no lleva ningún dato de la persona. */
+async function dolar_(dia) {
+  if (esEjemplo_()) return 1500;
+  for (let i = 0; i < (dia ? 4 : 1); i++) {
+    const r = await new Promise(listo => Movil.cotizar((codigo, texto) => listo({ codigo: codigo, texto: texto }), dia ? masDias_(dia, -i) : ''));
+    if (r.codigo === 0) return 0;
+    if (r.codigo === 200) {
+      let v = 0;
+      try { v = Number(JSON.parse(r.texto).compra); } catch (e) { /* respuesta rara: se prueba con el día anterior */ }
+      if (v > 1 && isFinite(v)) return v;
+    }
+  }
+  return 0;
+}
+
+/** Una vez por mes, el día de cobro, fija el valor. Antes de ese día usa el de hoy, como previsión. */
+async function actualizarDolar_(cuenta) {
+  const s = ingresos_(cuenta).sueldo, hoy = dia_(ahora_());
+  if (!s) return;
+  for (const mes of mesesEntre_(s.desde, hoy.slice(0, 7))) {
+    const r = ingresos_(cuenta).meses[mes], cobro = diaDeCobro_(mes, s.dia), llego = cobro <= hoy;
+    if (r && (r.fija || (!llego && r.fecha === hoy))) continue;
+    const valor = await dolar_(cobro < hoy ? cobro : '');
+    if (!valor) continue;
+    const i = ingresos_(cuenta);
+    // Mientras se consultaba, la persona pudo cambiarlo o quitarlo.
+    if (!i.sueldo || (i.meses[mes] && i.meses[mes].fija)) continue;
+    i.meses[mes] = { monto: i.sueldo.monto, reembolso: i.sueldo.reembolso, recibido: i.sueldo.recibido, valor: valor, fecha: llego ? cobro : hoy, fija: llego };
+    guardarIngresos_(cuenta, i);
+  }
+}
+
+function sueldos_(cuenta) {
+  const i = ingresos_(cuenta);
+  if (!i.sueldo) return [];
+  return Object.keys(i.meses).map(mes => {
+    const r = i.meses[mes], dia = r.fija && !r.manual ? r.fecha : diaDeCobro_(mes, i.sueldo.dia);
+    return {
+      cuenta: cuenta, clave: 's:' + mes, fecha: dia + 'T15:00:00.000Z', tipo: 'entra', monto: redondear_((r.recibido - r.reembolso) * r.valor), moneda: 'ARS',
+      descripcion: 'Sueldo en dólares', rubro: '', contraparte: '', operacion: 'sueldo', estado: 'ok', fuente: 'calculo', detalle: 'si', categoria: 'sueldo', origen: 'auto', nota: '', reparto: null, calculado: true,
+    };
+  });
+}
+
+/** Dinero que entra a Mercado Pago sin nombre de quién lo manda: si la persona cambia ahí sus dólares, ya está contado en el sueldo. */
+function esCambio_(m, sueldo) {
+  return !!sueldo && sueldo.aPesos && m.tipo === 'entra' && !m.quien && dia_(m.fecha).slice(0, 7) >= sueldo.desde &&
+    (/^(bank_transfer|account_fund)$/.test(m.operacion) || (esTransferencia_(m) && !m.contraparte));
+}
+
+function estadoIngresos_(cuenta, movs, delMes, hoy) {
+  const i = ingresos_(cuenta), mesHoy = hoy.slice(0, 7);
+  const meses = Object.keys(i.meses).sort().map(mes => {
+    const r = i.meses[mes];
+    return Object.assign({ mes: mes, neto: redondear_(r.recibido - r.reembolso), comision: redondear_(r.monto + r.reembolso - r.recibido), pesos: redondear_((r.recibido - r.reembolso) * r.valor), previsto: !r.fija }, r);
+  });
+  const entran = delMes.filter(m => m.estado === 'ok' && m.moneda === 'ARS' && m.tipo === 'entra');
+  // Un mes sirve para medir el ahorro si la app tiene sus datos desde el comienzo.
+  const ahorro = porMes_(movs).filter(m => hayDatos_(movs, { desde: m.mes + '-01' })).map(m => ({ mes: m.mes, entra: m.entra, sale: m.sale, quedo: redondear_(m.entra - m.sale), enCurso: m.mes === mesHoy }));
+  const valor = meses.length ? meses[meses.length - 1].valor : 0;
+  let meta = null;
+  if (i.meta) {
+    const enSuMoneda = i.meta.moneda === 'USD' ? n => redondear_(n / valor) : n => n;
+    const cerrados = ahorro.filter(a => a.mes >= i.meta.desde && !a.enCurso), va = ahorro.filter(a => a.enCurso)[0];
+    const llevas = Math.max(0, i.meta.inicial + (i.meta.moneda === 'USD' && !valor ? 0 : enSuMoneda(cerrados.reduce((s, a) => s + a.quedo, 0))));
+    const camino = va && !(i.meta.moneda === 'USD' && !valor) ? enSuMoneda(Math.max(0, va.quedo)) : 0;
+    const ultimos = ahorro.filter(a => !a.enCurso).slice(-3), ritmo = ultimos.length && !(i.meta.moneda === 'USD' && !valor) ? enSuMoneda(ultimos.reduce((s, a) => s + a.quedo, 0) / ultimos.length) : 0;
+    const falta = Math.max(0, i.meta.monto - llevas);
+    meta = Object.assign({ llevas: redondear_(llevas), camino: redondear_(camino), falta: redondear_(falta), faltanMeses: falta && ritmo > 0 ? Math.ceil(falta / ritmo) : 0 }, i.meta);
+  }
+  return {
+    sueldo: i.sueldo, meses: meses, valor: valor, ahorro: ahorro, meta: meta, anteriores: !!i.sueldo && i.sueldo.desde < mesHoy,
+    deSueldo: suma_(entran.filter(m => m.calculado)), deOtros: suma_(entran.filter(m => !m.calculado && clase_(m) === 'ingreso')),
+    cambiado: suma_(entran.filter(m => m.categoria === 'cambio')),
+  };
+}
+
+function recategorizar_(cuenta) {
+  const movs = leer_('movimientos');
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+}
+
+async function apiSueldo(d) {
+  const cuenta = cuenta_(), i = ingresos_(cuenta), hoy = dia_(ahora_()), mes = hoy.slice(0, 7);
+  if (d.quitar) {
+    i.sueldo = null;
+    i.meses = {};
+  } else {
+    const s = { monto: numero_(d.monto), reembolso: numero_(d.reembolso), recibido: numero_(d.recibido), dia: Math.round(numero_(d.dia)), aPesos: !!d.aPesos };
+    if (!(s.monto > 0)) throw new Error('Escribe tu sueldo en dólares.');
+    if (s.reembolso < 0) throw new Error('El reintegro no puede ser negativo.');
+    if (d.recibido === '') s.recibido = s.monto + s.reembolso;
+    if (!(s.recibido > s.reembolso)) throw new Error('Lo que recibes tiene que ser más que el reintegro.');
+    if (s.recibido > s.monto + s.reembolso + 0.005) throw new Error('Lo que recibes no puede ser más que tu sueldo y el reintegro juntos.');
+    if (!(s.dia >= 1 && s.dia <= 31)) throw new Error('El día de cobro va de 1 a 31.');
+    const primero = leer_('movimientos').filter(m => m.cuenta === cuenta).map(m => dia_(m.fecha).slice(0, 7)).sort()[0] || mes;
+    s.desde = d.anteriores && primero < mes ? primero : mes;
+    // Los meses ya cobrados no cambian. El de ahora sí, salvo que se haya escrito a mano.
+    Object.keys(i.meses).forEach(k => { if (k < s.desde || (k === mes && !i.meses[k].manual)) delete i.meses[k]; });
+    i.sueldo = s;
+  }
+  guardarIngresos_(cuenta, i);
+  if (!d.quitar) await actualizarDolar_(cuenta);
+  recategorizar_(cuenta);
+  return apiEstado(d.mes);
+}
+
+/** Corrige un mes: cuánto llegó de verdad y a cuánto se cambió. */
+function apiSueldoMes(d) {
+  const cuenta = cuenta_(), i = ingresos_(cuenta), recibido = numero_(d.recibido), valor = numero_(d.valor);
+  if (!i.sueldo || !/^\d{4}-\d{2}$/.test(d.cual || '')) throw new Error('No encontré ese mes.');
+  const r = i.meses[d.cual] || { monto: i.sueldo.monto, reembolso: i.sueldo.reembolso };
+  if (!(recibido > r.reembolso)) throw new Error('Lo que recibes tiene que ser más que el reintegro.');
+  if (!(valor > 1)) throw new Error('Escribe a cuánto estaba el dólar, en pesos.');
+  i.meses[d.cual] = { monto: Math.max(r.monto, redondear_(recibido - r.reembolso)), reembolso: r.reembolso, recibido: recibido, valor: valor, fecha: dia_(ahora_()), fija: true, manual: true };
+  guardarIngresos_(cuenta, i);
+  return apiEstado(d.mes);
+}
+
+function apiMeta(d) {
+  const cuenta = cuenta_(), i = ingresos_(cuenta);
+  if (d.quitar) i.meta = null;
+  else {
+    const m = { nombre: texto_(d.nombre).slice(0, 40), monto: numero_(d.monto), moneda: d.moneda === 'USD' ? 'USD' : 'ARS', inicial: Math.max(0, numero_(d.inicial)), desde: i.meta ? i.meta.desde : dia_(ahora_()).slice(0, 7) };
+    if (!m.nombre) throw new Error('Ponle un nombre a tu meta.');
+    if (!(m.monto > 0)) throw new Error('Escribe cuánto quieres juntar.');
+    i.meta = m;
+  }
+  guardarIngresos_(cuenta, i);
+  return apiEstado(d.mes);
+}
+
 // ---------------------------------------------------------------- Lo que usa la pantalla
 
 /** "mes" es cualquier período de periodo_(). */
@@ -750,12 +909,12 @@ function apiEstado(mes) {
   const cuenta = cuenta_(), hoy = dia_(ahora_());
   const periodo = periodo_(mes, hoy);
   const reglas = reglas_(cuenta);
-  const movs = leer_('movimientos').filter(m => m.cuenta === cuenta && m.estado !== 'anulado');
+  const deMp = leer_('movimientos').filter(m => m.cuenta === cuenta && m.estado !== 'anulado'), movs = deMp.concat(sueldos_(cuenta));
   const limites = leer_('limites').filter(l => l.cuenta === cuenta);
   const personas = leer_('personas');
   const delMes = entre_(movs, periodo);
   return {
-    mes: periodo.id, periodo: periodo, hoy: hoy, primerDia: movs.map(m => dia_(m.fecha)).sort()[0] || hoy,
+    mes: periodo.id, periodo: periodo, hoy: hoy, primerDia: deMp.map(m => dia_(m.fecha)).sort()[0] || hoy,
     meses: movs.map(m => dia_(m.fecha).slice(0, 7)).concat(hoy.slice(0, 7)).filter((x, i, l) => l.indexOf(x) === i).sort(),
     entra: suma_(delMes.filter(m => clase_(m) === 'ingreso')),
     sale: suma_(delMes.filter(m => clase_(m) === 'gasto')),
@@ -765,10 +924,11 @@ function apiEstado(mes) {
     conclusiones: conclusiones_(movs, periodo, hoy, reglas),
     acumulado: dias_(periodo.desde, periodo.hasta) <= 62 ? acumulado_(movs, periodo, hoy) : null,
     porMes: dias_(periodo.desde, periodo.hasta) > 62 ? porMes_(delMes) : [],
+    ingresos: estadoIngresos_(cuenta, movs, delMes, hoy),
     personas: personas.filter(p => !p.oculta).map(p => Object.assign({ parte: parte_(p) }, p)),
     movimientos: delMes.sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).map(m => ({
       clave: m.clave, dia: dia_(m.fecha), tipo: m.tipo, monto: m.monto, moneda: m.moneda, nombre: nombre_(m, reglas),
-      categoria: m.categoria, origen: m.origen, estado: m.estado, leyendo: m.detalle === 'falta', recordable: !!llave_(m),
+      categoria: m.categoria, origen: m.origen, estado: m.estado, leyendo: m.detalle === 'falta', recordable: !!llave_(m), calculado: !!m.calculado,
       miMonto: miMonto_(m), reparto: m.reparto || null, con: m.reparto ? (personas.filter(p => p.id === m.reparto.persona)[0] || {}).nombre || '' : '',
     })),
     preguntas: preguntas_(movs, reglas),
@@ -942,7 +1102,7 @@ function ejemplo_(hoy) {
   [2, 1, 0].forEach(k => {
     const sube = [1, 1.04, 1.09][2 - k];
     const p = (dia, monto, desc, otro) => pago(k, dia, Math.round(monto * sube), desc, otro);
-    p(1, 1450000, 'Transferencia', { op: 'money_transfer', entra: true, con: '501' });
+    p(3, 1450000, 'Transferencia', { op: 'account_fund', entra: true, con: '501' });
     p(2, 385000, 'Transferencia', { op: 'money_transfer', con: '601' });
     [3, 10, 17, 24].forEach((d, i) => p(d, 48200 + i * 3900, 'Carrefour Express'));
     [4, 9, 13, 18, 23, 26].forEach((d, i) => p(d, 7600 + i * 450, 'Cafetería La Esquina', { rubro: 'Food and beverage' }));
@@ -964,6 +1124,12 @@ function ejemplo_(hoy) {
 
 function cargarEjemplo_() {
   const hoy = dia_(ahora_());
+  if (!ingresos_('ejemplo').sueldo && !prop_('EJEMPLO_SUELDO')) {
+    ponerProp_('EJEMPLO_SUELDO', 'si');
+    const mes = hoy.slice(0, 7), meses = {};
+    [[mesAnterior_(mesAnterior_(mes)), 1440], [mesAnterior_(mes), 1470], [mes, 1500]].forEach(x => { meses[x[0]] = { monto: 1000, reembolso: 30, recibido: 1024.85, valor: x[1], fecha: x[0] + '-01', fija: true }; });
+    guardarIngresos_('ejemplo', { sueldo: { monto: 1000, reembolso: 30, recibido: 1024.85, dia: 1, desde: mesAnterior_(mesAnterior_(mes)), aPesos: true }, meses: meses, meta: { nombre: 'Viaje al mar', monto: 1500, moneda: 'USD', inicial: 200, desde: mesAnterior_(mesAnterior_(mes)) } });
+  }
   if (prop_('EJEMPLO_DIA') === hoy && leer_('movimientos').some(m => m.cuenta === 'ejemplo')) return;
   const movs = leer_('movimientos').filter(m => m.cuenta !== 'ejemplo');
   unir_(movs, ejemplo_(hoy).map(p => deApi_(p, 'ejemplo')), 'ejemplo');
