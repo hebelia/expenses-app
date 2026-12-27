@@ -12,6 +12,7 @@ h = cambiar(h, '<title>Mis gastos</title>', '<title>Demo de Mis gastos</title>\n
 h = cambiar(h, '<script src="puente.js"></script>', `<script>\n${leer('movil-falso.js')}\nconst Movil = crearMovilFalso(() => [0, '']);\nMovil.guardar('ajustes', '{"VER_EJEMPLO":"si"}');\n</script>`);
 h = cambiar(h, '<script src="nucleo.js"></script>', `<script>\n${leer('../web/nucleo.js')}</script>`);
 h = cambiar(h, '<script src="iconos.js"></script>', `<script>\n${leer('../web/iconos.js')}</script>`);
+h = cambiar(h, '<script src="dibujos.js"></script>', `<script>\n${leer('../web/dibujos.js')}</script>`);
 // La demo no pide claves.
 h = cambiar(h, '<button class="boton" id="salirmuestra" style="margin-top:16px">Conectar mi cuenta</button>', '<p class="nota">Esto es una demo. En la app del móvil, aquí se conecta tu cuenta.</p>');
 fs.writeFileSync(process.argv[2], h);

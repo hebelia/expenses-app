@@ -12,7 +12,7 @@ function crearMovilFalso(red) {
       Promise.resolve(red({ ruta, cuerpo, clave: nueva || clave })).then(([c, t]) => listo(c, typeof t === 'string' ? t : JSON.stringify(t)));
     },
     avisar: (...a) => avisos.push(a),
-    permisoAvisos: () => true, pedirPermisoAvisos() {}, programar() {}, version: () => '{"activo":false,"nombre":"demo","estado":"","nueva":null}', buscarVersion() {}, actualizar() {}, terminar() {}, abrir() {}, tema() {},
+    permisoAvisos: () => true, pedirPermisoAvisos() {}, programar() {}, version: () => '{"activo":false,"nombre":"demo","estado":"","nueva":null}', buscarVersion() {}, actualizar() {}, elegirArchivo() {}, terminar() {}, abrir() {}, tema() {},
   };
 }
 if (typeof module !== 'undefined') module.exports = { crearMovilFalso };

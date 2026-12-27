@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -333,4 +333,77 @@ test('cuenta de prueba real de Mercado Pago', { skip: !process.env.MP_TOKEN_PRUE
     assert.equal(a.apiEstado().ajustes.error, '');
     assert.ok(a.props_().REPORTE_HASTA, 'el reporte todavía no estaba listo');
   }
+});
+
+// Reporte bajado de la web de Mercado Pago, con más columnas que el que pide la app. Datos inventados.
+const CABW = 'SOURCE_ID;USER_ID;PAYMENT_METHOD_TYPE;TRANSACTION_TYPE;TRANSACTION_AMOUNT;TRANSACTION_DATE;FEE_AMOUNT;REAL_AMOUNT;TAXES_AMOUNT;METADATA;POS_ID;PAYER_NAME;BUSINESS_UNIT;SUB_UNIT;SALE_DETAIL';
+const web = (id, monto, x = {}) => [id, x.cuenta || 777, 'medio' in x ? x.medio : 'available_money', x.tipo || 'SETTLEMENT', monto, `2026-12-${x.dia || 21}T10:00:00.000-04:00`, x.fee || 0, monto + (x.imp || 0) + (x.fee || 0), x.imp || 0, '"[{}]"', x.pos || '', x.quien || '', x.unidad || '', x.sub || '', x.venta ? `"""${x.venta}"""` : ''].join(';');
+const REPORTE = [CABW,
+  web(1, -7000, { venta: 'Varios' }), web(2, -8000, { venta: 'Varios' }), web(3, -5000, { venta: 'default item', sub: 'QR', pos: 9 }), web(4, -5500, { venta: 'default item', sub: 'QR', pos: 9 }),
+  web(5, -9000, { venta: 'Producto de Carnicería Sur', sub: 'QR', pos: 8 }), web(6, -4000, { venta: 'Discord* nitro', imp: -900, fee: -100 }), web(7, -30000, { venta: 'Mouse', unidad: 'Mercado Libre' }),
+  web(8, -16500, { tipo: 'PAYOUTS', medio: '' }), web(9, -20000, { tipo: 'PAYOUTS', medio: '' }), web(10, 300.5, { medio: '' }), web(11, 100000, { medio: 'bank_transfer', venta: 'Bank Transfer' }), web(12, 5000, { quien: 'Ana Prueba', venta: 'Varios' }),
+].join('\n');
+
+test('importar un reporte funciona sin clave y no se repite', () => {
+  const a = app();
+  let e = a.apiImportar({ nombre: 'settlement-report-777-x.csv', texto: REPORTE });
+  assert.equal(e.importados, 14);
+  assert.deepEqual([e.ajustes.ejemplo, e.ajustes.inicio], [false, false]);
+  assert.equal(e.sale, 106000);
+  assert.equal(e.entra, 105300.5);
+  const m = Object.fromEntries(e.movimientos.map(x => [x.clave, x]));
+  assert.deepEqual([m['p:5'].nombre, m['p:5'].categoria], ['Carnicería Sur', 'super']);
+  assert.deepEqual([m['p:6'].categoria, m['p:7'].categoria, m['p:10'].categoria], ['suscripciones', 'compras', 'rendimientos']);
+  assert.deepEqual([m['p:3'].nombre, m['p:11'].nombre, m['p:12'].nombre], ['Pago con QR', 'Transferencia recibida', 'Ana Prueba']);
+  assert.equal(m['p:6:impuesto'].monto, 900);
+  assert.equal(a.apiImportar({ nombre: '', texto: REPORTE }).importados, 0);
+  assert.throws(() => a.apiImportar({ nombre: 'x.csv', texto: 'a;b\n1;2' }), /no sirve/);
+});
+
+test('lo que no se distingue se puede responder junto, y un mismo local se recuerda', () => {
+  const a = app();
+  let e = a.apiImportar({ nombre: '', texto: REPORTE });
+  assert.equal(e.preguntas.filter(p => p.veces === 2).length, 1);
+  const banco = e.preguntas.find(p => p.nombre === 'Transferencia a otro banco');
+  assert.equal(banco.parecidos, 2);
+  e = a.apiCategorizar({ clave: banco.clave, categoria: 'casa' });
+  assert.equal(e.preguntas.filter(p => p.nombre === 'Transferencia a otro banco').length, 1);
+  e = a.apiCategorizar({ clave: e.preguntas.find(p => p.parecidos && p.nombre === 'Pago sin nombre').clave, categoria: 'transporte', todas: true });
+  assert.equal(e.porCategoria.transporte, 15000);
+  assert.equal(e.preguntas.length, 2);
+});
+
+test('conectar después de importar completa sin duplicar, y no acepta otra cuenta', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1, { transaction_amount: 7000, description: 'Kiosco Luna' })] }));
+  a.apiImportar({ nombre: '', texto: REPORTE });
+  await a.apiGuardarClave(TOKEN);
+  const e = await a.apiSincronizar('2026-12');
+  assert.equal(e.movimientos.filter(m => m.clave === 'p:1').length, 1);
+  assert.equal(e.movimientos.find(m => m.clave === 'p:1').nombre, 'Kiosco Luna');
+  assert.equal(e.sale, 106000);
+  assert.throws(() => a.apiImportar({ nombre: '', texto: REPORTE.replace(/;777;/g, ';888;') }), /otra cuenta/);
+});
+
+test('al actualizar, el reporte nuevo completa lo ya guardado', async () => {
+  const s = { csv: [CAB, fila(5, 'SETTLEMENT', -9000)].join('\n') };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar(); await a.sincronizar();
+  assert.equal(a.apiEstado().movimientos[0].nombre, 'Pago sin nombre');
+  a.apiCategorizar({ clave: 'p:5', categoria: 'casa' });
+  const g = JSON.parse(a.g.archivos.ajustes); delete g.FORMATO; a.g.archivos.ajustes = JSON.stringify(g);
+  s.csv = REPORTE;
+  await a.sincronizar(); await a.sincronizar();
+  const m = a.apiEstado().movimientos.find(x => x.clave === 'p:5');
+  assert.deepEqual([m.nombre, m.categoria], ['Carnicería Sur', 'casa']);
+});
+
+test('las medallas salen de los datos', () => {
+  const a = app();
+  const l = Object.fromEntries(a.apiImportar({ nombre: '', texto: REPORTE }).logros.map(x => [x.id, x]));
+  assert.equal(l.libres.avance, 1);
+  assert.ok(l.orden.avance < 1);
+  assert.equal(l.menos, undefined);
+  a.apiLimite({ categoria: 'super', monto: '10000' });
+  assert.equal(a.apiEstado().logros.find(x => x.id === 'limites').avance, 1);
 });

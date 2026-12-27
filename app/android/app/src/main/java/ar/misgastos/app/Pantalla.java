@@ -2,13 +2,16 @@ package ar.misgastos.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -20,10 +23,19 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
 /** La única pantalla: muestra web/index.html y le presta las funciones del móvil. */
 public class Pantalla extends Activity {
     private static Pantalla actual;
     private static long ultimaCaida;
+    private static final int ARCHIVO = 2;
+    private static final int TOPE_ARCHIVO = 10_000_000;
     private Puente puente;
     private View arriba;
     private View abajo;
@@ -98,6 +110,12 @@ public class Pantalla extends Activity {
 
             @Override
             @JavascriptInterface
+            public void elegirArchivo() {
+                runOnUiThread(Pantalla.this::elegirArchivo);
+            }
+
+            @Override
+            @JavascriptInterface
             public void actualizar() {
                 runOnUiThread(Pantalla.this::actualizar);
             }
@@ -130,6 +148,48 @@ public class Pantalla extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::atras);
         }
+    }
+
+    /** Abre el selector de Android. La app solo puede leer el archivo que la persona elige. */
+    @SuppressWarnings("deprecation")
+    private void elegirArchivo() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), ARCHIVO);
+        } catch (ActivityNotFoundException e) {
+            entregarArchivo("", "");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int pedido, int resultado, Intent datos) {
+        super.onActivityResult(pedido, resultado, datos);
+        if (pedido != ARCHIVO || resultado != RESULT_OK || datos == null || datos.getData() == null) return;
+        Uri u = datos.getData();
+        new Thread(() -> {
+            String nombre = "", texto = "";
+            try (Cursor c = getContentResolver().query(u, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) nombre = c.getString(0);
+            } catch (RuntimeException e) {
+                // Sin nombre también sirve.
+            }
+            try (InputStream i = getContentResolver().openInputStream(u)) {
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] b = new byte[16_384];
+                for (int n; i != null && (n = i.read(b)) > 0; ) {
+                    o.write(b, 0, n);
+                    if (o.size() > TOPE_ARCHIVO) throw new IOException("demasiado grande");
+                }
+                texto = new String(o.toByteArray(), StandardCharsets.UTF_8);
+            } catch (IOException | RuntimeException e) {
+                texto = "";
+            }
+            entregarArchivo(nombre, texto);
+        }).start();
+    }
+
+    /** Si Android cerró la pantalla mientras se elegía, espera a que la app vuelva a cargar. */
+    private void entregarArchivo(String nombre, String texto) {
+        puente.llamar("(function f(n){window.app?app.archivo(" + JSONObject.quote(nombre) + "," + JSONObject.quote(texto) + "):n&&setTimeout(f,200,n-1)})(50)");
     }
 
     private void actualizar() {

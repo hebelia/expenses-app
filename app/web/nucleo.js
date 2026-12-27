@@ -40,22 +40,22 @@ const CATEGORIAS = [
 
 // Se busca la palabra completa en el nombre del comercio y su rubro, sin acentos. Gana la primera.
 const PALABRAS = [
-  ['suscripciones', 'netflix|spotify|disney|hbo|youtube|prime video|amazon prime|paramount|meli|icloud|apple|google one|google|chatgpt|openai|claude|anthropic|canva|twitch|crunchyroll|patreon|subscription|suscripcion'],
-  ['mascotas', 'veterinaria|veterinario|pet|pets|petshop|puppis|mascotas?'],
-  ['salud', 'farmacia|farmacity|farmacias|pharmacy|dr ahorro|medic[oa]s?|clinica|hospital|odontolog[oa]|osde|swiss medical|galeno|optica|laboratorio|peluqueria|barberia|estetica|perfumeria|gimnasio|gym|megatlon|sportclub|health|beauty'],
+  ['suscripciones', 'netflix|spotify|disney|hbo|youtube|prime video|amazon prime|paramount|meli|icloud|apple|google one|google|chatgpt|openai|claude|anthropic|canva|twitch|crunchyroll|patreon|discord|cursor|crunchyro|subscription|suscripcion'],
+  ['mascotas', 'veterinaria|veterinario|pet|pets|petshop|puppis|mascotas?|perros?|gatos?|cachorros?|royal canin'],
+  ['salud', 'farmacia|drog|drogueria|farmacity|farmacias|pharmacy|dr ahorro|medic[oa]s?|clinica|hospital|odontolog[oa]|osde|swiss medical|galeno|optica|laboratorio|peluqueria|barberia|estetica|perfumeria|gimnasio|gym|megatlon|sportclub|health|beauty'],
   ['transporte', 'uber|cabify|didi|sube|taxi|remis|ypf|shell|axion|puma energy|nafta|combustible|estacion de servicio|estacionamiento|parking|peaje|autopistas?|telepase|transport[ae]?|transporte|gas station|fuel'],
   ['comida', 'pedidosya|rappi|restaurante?s?|resto|bar|cafe|cafeteria|pizzeria|pizza|heladeria|helados|grido|freddo|mcdonald s|mcdonalds|burger king|mostaza|burger|hamburgueseria|parrilla|sushi|empanadas|panaderia|confiteria|starbucks|rotiseria|food and beverage|food'],
-  ['super', 'supermercados?|carrefour|coto|jumbo|disco|vea|changomas|dia online|supermercado dia|autoservicio|almacen|verduleria|fruteria|carniceria|pescaderia|fiambreria|dietetica|granja|chino|kiosco|maxikiosco|kiosko|maxiconsumo|vital|makro|market|minimarket|grocery|groceries'],
+  ['super', 'super|supermercados?|carrefour|coto|jumbo|disco|vea|changomas|dia online|supermercado dia|autoservicio|almacen|verduleria|fruteria|carniceria|pescaderia|fiambreria|dietetica|granja|chino|kiosco|maxikiosco|kiosko|maxiconsumo|vital|makro|market|minimarket|grocery|groceries'],
   ['casa', 'edenor|edesur|edelap|epec|metrogas|naturgy|camuzzi|aysa|absa|telecentro|fibertel|flow|personal flow|telecom personal|movistar|claro|tuenti|telecom|directv|internet|alquiler|expensas|inmobiliaria|ferreteria|easy|sodimac|pintureria|utilities|servicios publicos'],
   ['educacion', 'universidad|facultad|colegio|escuela|instituto|curso|cursos|udemy|coursera|coderhouse|platzi|duolingo|libreria|education'],
-  ['ocio', 'cine|cinemark|cinepolis|hoyts|teatro|entradas|ticketek|passline|allaccess|ticketmaster|steam|playstation|xbox|nintendo|boliche|hotel|airbnb|booking|despegar|aerolineas|flybondi|jetsmart|entertainment'],
+  ['ocio', 'cine|cinemark|cinepolis|hoyts|teatro|entradas|ticketek|passline|allaccess|ticketmaster|steam|blizzard|riot|riot games|playstation|xbox|nintendo|boliche|hotel|airbnb|booking|despegar|aerolineas|flybondi|jetsmart|entertainment'],
   ['deudas', 'tarjeta de credito|resumen visa|resumen mastercard|prestamo|cuota prestamo|mercado credito|cuotas sin tarjeta'],
   ['impuestos', 'arca|afip|arba|agip|rentas|monotributo|patente|impuestos?|iibb|percepcion|sellos|comision|tax|taxes'],
-  ['compras', 'mercado ?libre|shein|temu|tiendanube|fravega|garbarino|musimundo|zara|indumentaria|ropa|zapateria|calzado|dexter|nike|adidas|bazar|jugueteria|electronica|tienda|clothing|retail'],
+  ['compras', 'mercado ?libre|vivero|shein|temu|tiendanube|fravega|garbarino|musimundo|zara|indumentaria|ropa|zapateria|calzado|dexter|nike|adidas|bazar|jugueteria|electronica|tienda|clothing|retail'],
 ].map(([cat, palabras]) => [cat, new RegExp('(^| )(' + palabras + ')( |$)')]);
 
 // Descripciones que no dicen a quién se le pagó.
-const GENERICAS = /^(|varios|producto|productos|venta|pago|compra|transferencia|bank transfer|transfer|money transfer|dinero|qr|pago qr|venta presencial|order|cobro|var|pago a comercio|retiro|sin detalle|money out)$/;
+const GENERICAS = /^(|varios|producto|productos|venta|pago|compra|transferencia|bank transfer|transfer|money transfer|dinero|qr|pago qr|venta presencial|order|cobro|var|pago a comercio|retiro|sin detalle|money out|default item|generic item|\d+ items? adicional(es)?|(cobro|ticket|orden|order) [0-9a-f ]{6,})$/;
 
 // ---------------------------------------------------------------- Datos guardados en el móvil
 
@@ -70,7 +70,7 @@ function ponerProp_(k, v) {
   if (v === null || v === undefined) delete p[k]; else p[k] = String(v);
   guardar_('ajustes', p);
 }
-function esEjemplo_() { return prop_('VER_EJEMPLO') === 'si' || !Movil.hayClave(); }
+function esEjemplo_() { return prop_('VER_EJEMPLO') === 'si' || (!Movil.hayClave() && prop_('IMPORTADO') !== 'si'); }
 function cuenta_() { return esEjemplo_() ? 'ejemplo' : prop_('CUENTA'); }
 
 // ---------------------------------------------------------------- Utilidades
@@ -235,6 +235,11 @@ function deApi_(p, yo) {
   };
 }
 
+/** Según cómo esté configurado, el reporte trae o no el detalle de la venta. Aquí se le quita lo que sobra. */
+function detalleReporte_(s) {
+  return texto_(texto_(s).replace(/"/g, ' ').replace(/^\s*\+\s*(?=\d+ item)/i, '').replace(/\*/g, ' ').replace(/\s+/g, ' ').trim().replace(/^producto de (?=\S)/i, ''));
+}
+
 function deReporte_(f) {
   const tipoFila = (f.TRANSACTION_TYPE || '').toUpperCase();
   const monto = numero_(f.TRANSACTION_AMOUNT);
@@ -249,11 +254,22 @@ function deReporte_(f) {
     descripcion: '', rubro: '', contraparte: '', operacion: tipoFila.toLowerCase(), estado: 'ok', fuente: 'reporte',
     detalle: pago && f.SOURCE_ID ? 'falta' : 'si',
   };
+  if (pago) {
+    const medio = f.PAYMENT_METHOD_TYPE, venta = detalleReporte_(f.SALE_DETAIL);
+    base.descripcion = venta;
+    if (f.POS_ID) base.contraparte = 'caja-' + f.POS_ID;
+    if (/mercado ?libre/i.test(f.BUSINESS_UNIT || '')) base.rubro = 'Mercado Libre';
+    if (medio === 'bank_transfer') base.operacion = 'bank_transfer';
+    else if (/^qr$/i.test(f.SUB_UNIT || '')) base.operacion = 'qr';
+    // El rendimiento diario de la cuenta: entra dinero sin medio de pago. No hay más detalle que pedir.
+    else if (medio === '' && 'SALE_DETAIL' in f && !venta && base.tipo === 'entra') { base.operacion = 'rendimiento'; base.detalle = 'si'; }
+    if (base.tipo === 'entra' && f.PAYER_NAME) base.quien = texto_(f.PAYER_NAME);
+  }
   const lista = [base];
   // Lo que Mercado Pago descuenta aparte del pago.
   [['TAXES_AMOUNT', 'Impuestos', 'impuesto'], ['FEE_AMOUNT', 'Comisión de Mercado Pago', 'comision']].forEach(([col, nombre, op]) => {
     const n = numero_(f[col]);
-    if (n) lista.push(Object.assign({}, base, { clave: clave + ':' + op, tipo: n < 0 ? 'sale' : 'entra', monto: redondear_(Math.abs(n)), descripcion: nombre, operacion: op, detalle: 'si' }));
+    if (n) lista.push(Object.assign({}, base, { clave: clave + ':' + op, tipo: n < 0 ? 'sale' : 'entra', monto: redondear_(Math.abs(n)), descripcion: nombre, rubro: '', contraparte: '', quien: '', operacion: op, detalle: 'si' }));
   });
   return lista;
 }
@@ -277,8 +293,14 @@ function unir_(guardados, nuevos, cuenta) {
     // El mismo movimiento puede venir por las dos vías: vale el de la consulta, que trae más datos.
     if (esFilaSuelta_(n) && indice['p:' + idDe_(n)]) return;
     if (m) {
-      if (n.fuente === 'reporte') return;
-      Object.keys(n).forEach(k => { m[k] = n[k]; });
+      if (n.fuente === 'reporte') {
+        // Un reporte con más columnas completa lo que faltaba, sin pisar lo que dijo la consulta.
+        if (m.fuente === 'reporte') m.operacion = n.operacion;
+        if (n.detalle === 'si') m.detalle = 'si';
+        ['descripcion', 'contraparte', 'rubro', 'quien'].forEach(k => { if (!m[k] && n[k]) m[k] = n[k]; });
+        return;
+      }
+      Object.keys(n).forEach(k => { if (n[k] || !/^(descripcion|contraparte|rubro)$/.test(k)) m[k] = n[k]; });
     } else {
       if (n.estado === 'espera' || n.estado === 'anulado') return;
       m = Object.assign({ cuenta: cuenta, categoria: '', origen: '', nota: '', reparto: null, origenReparto: '' }, n);
@@ -305,12 +327,18 @@ function llave_(m) {
   if (m.contraparte) return 'c:' + m.contraparte;
   return '';
 }
+/** Para los que no se distinguen entre sí: permite responder todos juntos si la persona lo pide. */
+function grupo_(m) {
+  if (llave_(m)) return '';
+  return /payout|withdraw/.test(m.operacion) ? 'o:bancos' : esTransferencia_(m) ? 'o:transferencias' : 'o:sin nombre';
+}
+function regla_(m, reglas) { return reglas[m.tipo + '|' + (llave_(m) || grupo_(m))]; }
 function esTransferencia_(m) { return /transfer|payout|withdraw/.test(m.operacion); }
 
 /** Devuelve [categoria, origen]. Categoría vacía = hay que preguntar. */
 function clasificar_(m, reglas) {
-  const k = llave_(m);
-  if (k && reglas[m.tipo + '|' + k]) return [reglas[m.tipo + '|' + k].categoria, 'regla'];
+  const suya = regla_(m, reglas);
+  if (suya) return [suya.categoria, 'regla'];
   if (/^(impuesto|comision)$/.test(m.operacion)) return ['impuestos', 'auto'];
   if (DEVOLUCION.test(m.operacion)) return m.tipo === 'entra' ? ['devoluciones', 'auto'] : ['', ''];
   const t = normal_(m.descripcion + ' ' + m.rubro);
@@ -338,7 +366,7 @@ function categorizarTodo_(movs, cuenta) {
       m.categoria = r[0];
       m.origen = r[1];
     }
-    repartir_(m, reglas[m.tipo + '|' + llave_(m)], personas, mes);
+    repartir_(m, regla_(m, reglas), personas, mes);
   });
 }
 
@@ -448,6 +476,12 @@ function sincronizar() {
 
 async function leerTodo_() {
   if (esEjemplo_()) { cargarEjemplo_(); return; }
+  if (!Movil.hayClave()) return; // solo hay reportes importados
+  // Desde esta versión se aprovechan más datos del reporte: se vuelve a pedir una vez.
+  if (prop_('FORMATO') !== '2') {
+    LECTURA.filter(k => /^REPORTE/.test(k)).forEach(k => ponerProp_(k, null));
+    ponerProp_('FORMATO', '2');
+  }
   const cuenta = prop_('CUENTA');
   const errores = [];
   let leidas = 0;
@@ -604,7 +638,10 @@ function nombre_(m, reglas) {
   if (r && r.nombre) return r.nombre;
   if (m.nota) return m.nota;
   if (!GENERICAS.test(normal_(m.descripcion))) return m.descripcion;
+  if (m.quien) return m.quien;
   if (/payout|withdraw/.test(m.operacion)) return 'Transferencia a otro banco';
+  if (m.operacion === 'rendimiento') return 'Rendimiento de tu cuenta';
+  if (m.operacion === 'qr') return 'Pago con QR';
   if (m.operacion === 'account_fund') return 'Ingreso de dinero';
   if (DEVOLUCION.test(m.operacion)) return 'Devolución';
   if (esTransferencia_(m)) return m.tipo === 'sale' ? 'Transferencia enviada' : 'Transferencia recibida';
@@ -612,16 +649,17 @@ function nombre_(m, reglas) {
 }
 
 function preguntas_(movs, reglas) {
-  const grupos = {};
+  const grupos = {}, parecidos = {};
   movs.forEach(m => {
     if (m.categoria || m.estado !== 'ok' || m.detalle === 'falta' || (m.reparto && m.reparto.devuelve)) return;
     const k = llave_(m) || m.clave;
-    const g = grupos[k] = grupos[k] || { clave: m.clave, llave: llave_(m), nombre: nombre_(m, reglas), total: 0, veces: 0, fecha: '', tipo: m.tipo };
+    const g = grupos[k] = grupos[k] || { clave: m.clave, llave: llave_(m), grupo: grupo_(m), nombre: nombre_(m, reglas), total: 0, veces: 0, fecha: '', tipo: m.tipo };
     g.total = redondear_(g.total + m.monto);
     g.veces++;
+    if (g.grupo) parecidos[m.tipo + g.grupo] = (parecidos[m.tipo + g.grupo] || 0) + 1;
     if (m.fecha > g.fecha) { g.fecha = m.fecha; g.clave = m.clave; }
   });
-  return Object.keys(grupos).map(k => Object.assign(grupos[k], { dia: dia_(grupos[k].fecha) })).sort((a, b) => b.total - a.total);
+  return Object.keys(grupos).map(k => Object.assign(grupos[k], { dia: dia_(grupos[k].fecha), parecidos: grupos[k].grupo ? parecidos[grupos[k].tipo + grupos[k].grupo] : 0 })).sort((a, b) => b.total - a.total);
 }
 
 function consejos_(movs, limites, hoy, reglas) {
@@ -681,6 +719,30 @@ function consejos_(movs, limites, hoy, reglas) {
   return lista.sort((x, y) => y.peso - x.peso).slice(0, 6);
 }
 
+/** Medallas del mes. "avance" va de 0 a 1. Solo premian: nunca restan ni retan. */
+function logros_(movs, p, hoy, limites) {
+  if (p.tipo !== 'mes') return [];
+  const suyos = entre_(movs, p).filter(m => m.estado === 'ok' && m.detalle !== 'falta'), gastos = suyos.filter(m => clase_(m) === 'gasto');
+  if (!suyos.length) return [];
+  const hasta = hoy < p.hasta ? hoy : p.hasta, conGasto = {};
+  gastos.forEach(m => { conGasto[dia_(m.fecha)] = true; });
+  const libres = dias_(p.desde, hasta) - Object.keys(conGasto).length;
+  const listos = suyos.filter(m => m.categoria).length, faltan = suyos.length - listos;
+  const cats = gastosPorCategoria_(gastos), dentro = limites.filter(l => (cats[l.categoria] || 0) <= l.monto).length;
+  const l = [
+    { id: 'orden', titulo: 'Todo en orden', texto: faltan ? 'Te falta' + (faltan === 1 ? ' 1 respuesta' : 'n ' + faltan + ' respuestas') : 'Respondiste todo', avance: listos / suyos.length },
+    { id: 'libres', titulo: 'Días sin gastar', texto: libres + ' de 5 este mes', avance: Math.min(1, libres / 5) },
+    { id: 'limites', titulo: 'Límites a salvo', texto: limites.length ? dentro + ' de ' + limites.length + ' a salvo' : 'Pon tu primer límite', avance: limites.length ? dentro / limites.length : 0 },
+  ];
+  if (hayDatos_(movs, p.previo)) {
+    const tope = hoy < p.hasta ? masDias_(p.previo.desde, dias_(p.desde, hoy) - 1) : p.previo.hasta;
+    const antes = suma_(entre_(movs, { desde: p.previo.desde, hasta: tope < p.previo.hasta ? tope : p.previo.hasta }).filter(m => clase_(m) === 'gasto'));
+    const ahora = suma_(gastos);
+    if (antes) l.push({ id: 'menos', titulo: 'Menos que antes', texto: ahora <= antes ? 'Gastaste ' + pesos_(antes - ahora) + ' menos' : 'Te pasaste por ' + pesos_(ahora - antes), avance: Math.min(1, antes / ahora) });
+  }
+  return l;
+}
+
 // ---------------------------------------------------------------- Lo que usa la pantalla
 
 /** "mes" es cualquier período de periodo_(). */
@@ -710,11 +772,12 @@ function apiEstado(mes) {
       miMonto: miMonto_(m), reparto: m.reparto || null, con: m.reparto ? (personas.filter(p => p.id === m.reparto.persona)[0] || {}).nombre || '' : '',
     })),
     preguntas: preguntas_(movs, reglas),
+    logros: logros_(movs, periodo, hoy, limites),
     consejos: consejos_(movs, limites, hoy, reglas),
     limites: limites.map(l => ({ categoria: l.categoria, monto: l.monto })),
     categorias: CATEGORIAS,
     ajustes: {
-      ejemplo: esEjemplo_(), inicio: !Movil.hayClave() && prop_('VER_EJEMPLO') !== 'si', hayClave: Movil.hayClave(), permisoAvisos: Movil.permisoAvisos(), cuentaPrueba: prop_('CUENTA_PRUEBA') === 'si',
+      ejemplo: esEjemplo_(), inicio: esEjemplo_() && !Movil.hayClave() && prop_('VER_EJEMPLO') !== 'si', hayClave: Movil.hayClave(), permisoAvisos: Movil.permisoAvisos(), cuentaPrueba: prop_('CUENTA_PRUEBA') === 'si',
       ultima: prop_('ULTIMA') || '', error: esEjemplo_() ? '' : prop_('ERROR') || '', avisos: prop_('AVISOS') !== 'no', tema: prop_('TEMA') || 'auto',
     },
   };
@@ -727,27 +790,29 @@ function apiCategorizar(d) {
   const movs = leer_('movimientos');
   const m = movs.filter(x => x.cuenta === cuenta && x.clave === d.clave)[0];
   if (!m) throw new Error('No encontré ese movimiento.');
-  const k = llave_(m), nombre = texto_(d.nombre);
+  // "todas" responde de una vez los que no se distinguen entre sí. El nombre vale solo para este.
+  const todas = !!(d.todas && grupo_(m)), k = llave_(m) || (todas ? grupo_(m) : ''), nombre = texto_(d.nombre);
   // Un monto escrito a mano vale solo para ese gasto.
   const repartoFijo = /^(todo$|persona:|devuelve:)/.test(d.reparto || '');
-  if (d.recordar && k) {
+  if ((d.recordar || todas) && k) {
     const llave = m.tipo + '|' + k;
-    const todas = leer_('reglas');
-    const previa = todas.filter(r => r.cuenta === cuenta && r.llave === llave)[0];
-    const resto = todas.filter(r => r !== previa);
+    const guardadas = leer_('reglas');
+    const previa = guardadas.filter(r => r.cuenta === cuenta && r.llave === llave)[0];
+    const resto = guardadas.filter(r => r !== previa);
     resto.push({
-      cuenta: cuenta, llave: llave, categoria: d.categoria, nombre: nombre || (previa ? previa.nombre : ''),
+      cuenta: cuenta, llave: llave, categoria: d.categoria, nombre: todas ? '' : nombre || (previa ? previa.nombre : ''),
       reparto: repartoFijo ? d.reparto : (previa && previa.reparto) || '',
     });
     guardar_('reglas', resto);
     m.origen = '';
+    if (todas && nombre) m.nota = nombre;
     if (repartoFijo) m.origenReparto = '';
   } else {
     m.categoria = d.categoria;
     m.origen = 'manual';
     if (nombre) m.nota = nombre;
   }
-  if (d.reparto && !(repartoFijo && d.recordar && k)) {
+  if (d.reparto && !(repartoFijo && (d.recordar || todas) && k)) {
     m.reparto = reparto_(d.reparto, leer_('personas'));
     m.origenReparto = 'manual';
   }
@@ -782,6 +847,31 @@ async function apiGuardarClave(clave) {
   ponerProp_('ERROR', null);
   return apiEstado();
 }
+
+/**
+ * Suma un reporte "Todas las transacciones" que la persona bajó de Mercado Pago. No sale del móvil.
+ * Usa las mismas claves que la lectura automática: lo que ya estaba no se repite.
+ */
+function apiImportar(d) {
+  const filas = csv_(String(d.texto || ''));
+  if (!filas.length || !('SOURCE_ID' in filas[0]) || !('TRANSACTION_AMOUNT' in filas[0])) throw new Error('Ese archivo no sirve. Elige el reporte "Todas las transacciones" en formato CSV.');
+  const deNombre = /settlement-report-(\d+)-/.exec(d.nombre || '');
+  const cuenta = String(filas[0].USER_ID || (deNombre && deNombre[1]) || prop_('CUENTA') || '');
+  if (!cuenta) throw new Error('No pude saber de qué cuenta es ese reporte.');
+  const conClave = Movil.hayClave();
+  if (conClave && cuenta !== prop_('CUENTA')) throw new Error('Ese reporte es de otra cuenta de Mercado Pago.');
+  let nuevos = [];
+  filas.forEach(f => { nuevos = nuevos.concat(deReporte_(f)); });
+  if (!conClave) nuevos.forEach(n => { n.detalle = 'si'; });
+  const movs = leer_('movimientos'), antes = movs.length;
+  unir_(movs, nuevos, cuenta);
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+  if (!conClave) { ponerProp_('CUENTA', cuenta); ponerProp_('IMPORTADO', 'si'); }
+  ponerProp_('VER_EJEMPLO', null);
+  const ultimo = nuevos.map(n => dia_(n.fecha)).sort().pop();
+  return Object.assign(apiEstado(ultimo && ultimo.slice(0, 7)), { importados: movs.length - antes });
+}
 const LECTURA = ['PAGOS_HASTA', 'PAGOS_ANIO', 'REPORTE_ATRAS', 'REPORTE_HASTA', 'REPORTE_PEDIDO', 'REPORTE_CUANDO', 'ULTIMA'];
 
 function apiAjustes(d) {
@@ -790,7 +880,7 @@ function apiAjustes(d) {
   if (/^(auto|light|dark)$/.test(d.tema || '')) ponerProp_('TEMA', d.tema);
   if (d.borrarClave) {
     Movil.borrarClave();
-    LECTURA.concat('CUENTA', 'CUENTA_PRUEBA', 'ERROR', 'VER_EJEMPLO').forEach(k => ponerProp_(k, null));
+    LECTURA.concat('CUENTA', 'IMPORTADO', 'CUENTA_PRUEBA', 'ERROR', 'VER_EJEMPLO').forEach(k => ponerProp_(k, null));
   }
   if (esEjemplo_()) cargarEjemplo_();
   return apiEstado(d.mes);

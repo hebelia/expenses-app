@@ -181,6 +181,9 @@ class Puente {
     public void actualizar() {}
 
     @JavascriptInterface
+    public void elegirArchivo() {}
+
+    @JavascriptInterface
     public void terminar() {}
 
     @JavascriptInterface
