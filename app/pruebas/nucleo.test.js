@@ -1,0 +1,336 @@
+// Ejecutar: node --test pruebas/nucleo.test.js
+// Prueba con la cuenta de prueba de Mercado Pago (opcional): MP_TOKEN_PRUEBA=... node --test pruebas/nucleo.test.js
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { crearMovilFalso } = require('./movil-falso.js');
+
+const codigo = fs.readFileSync(path.join(__dirname, '../web/nucleo.js'), 'utf8');
+const TOKEN = 'APP_USR-' + '0'.repeat(50);
+const resp = (codigo, cuerpo) => [codigo, cuerpo];
+
+function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15:00:00Z') {
+  const g = crearMovilFalso(red);
+  const reloj = { t: ahora };
+  const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, leer_, props_, csv_, numero_, clasificar_ };`);
+  return Object.assign(f(g, reloj), { g, reloj });
+}
+const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
+
+// Un Mercado Pago de mentira con las respuestas que se vieron en la cuenta de prueba.
+function mpFalso(s) {
+  s.pedidos = [];
+  return p => {
+    s.pedidos.push(p);
+    const u = new URL('https://mp' + p.ruta), r = u.pathname;
+    if (s.rechaza) return resp(401, {});
+    if (s.sinRed) return resp(0, '');
+    if (r === '/users/me') return resp(200, { id: 777, tags: s.prueba ? ['test_user'] : ['normal'] });
+    if (r === '/v1/payments/search') {
+      if (s.caidaPagos) return resp(500, {});
+      const l = s.busqueda || [], o = Number(u.searchParams.get('offset'));
+      return resp(200, { results: l.slice(o, o + 50), paging: { total: l.length } });
+    }
+    if (r.startsWith('/v1/payments/')) { const d = (s.detalles || {})[r.split('/').pop()]; return d ? resp(200, d) : resp(404, {}); }
+    if (r === '/v1/account/settlement_report') return resp(202, { begin_date: '2026-09-28T03:00:00Z', end_date: '2026-12-27T02:59:59Z', id: 1 });
+    if (r.endsWith('/search')) return resp(200, { paging: { total: 1 }, results: [{ id: 2, begin_date: '2026-09-28T03:00:00Z', end_date: '2026-12-27T02:59:59Z', status: s.csv ? 'enabled' : 'pending', file_name: s.csv ? 'r.csv' : null, date_created: '2026-12-27T15:30:00.000-04:00' }] });
+    if (r.endsWith('/r.csv')) return resp(200, s.csv);
+    throw new Error('ruta inesperada ' + r);
+  };
+}
+const CAB = 'SOURCE_ID;PAYMENT_METHOD_TYPE;TRANSACTION_TYPE;TRANSACTION_AMOUNT;TRANSACTION_DATE;FEE_AMOUNT;SETTLEMENT_DATE;REAL_AMOUNT;TAXES_AMOUNT;BUSINESS_UNIT;SUB_UNIT;MONEY_RELEASE_DATE';
+const fila = (id, tipo, monto, imp = 0) => `${id};account_money;${tipo};${monto};2026-12-21T10:00:00.000-03:00;0;2026-12-21T10:00:00.000-03:00;${monto + imp};${imp};;;`;
+
+test('la primera vez pide la clave; con el ejemplo todo cuadra', async () => {
+  const a = app();
+  assert.ok(a.apiEstado().ajustes.inicio);
+  const e = a.apiAjustes({ ejemplo: true });
+  assert.ok(!e.ajustes.inicio && e.sale > 0 && e.entra > 0 && e.preguntas.length && e.consejos.length);
+  const total = Object.values(e.porCategoria).reduce((x, y) => x + y, 0);
+  assert.equal(Math.round(total), Math.round(e.sale));
+});
+
+test('responder una pregunta categoriza los pagos pasados y futuros a la misma cuenta', async () => {
+  const s = { busqueda: [pago(1, { operation_type: 'money_transfer', description: 'Transferencia', collector_id: 90 }), pago(2, { operation_type: 'money_transfer', description: 'Transferencia', collector_id: 90 })] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  let e = await a.apiSincronizar();
+  assert.equal(e.preguntas.length, 1);
+  assert.equal(e.preguntas[0].veces, 2);
+  e = a.apiCategorizar({ clave: e.preguntas[0].clave, categoria: 'super', nombre: 'Verdulería', recordar: true });
+  assert.equal(e.preguntas.length, 0);
+  s.busqueda.push(pago(3, { operation_type: 'money_transfer', description: 'Transferencia', collector_id: 90 }));
+  e = await a.apiSincronizar();
+  assert.equal(e.porCategoria.super, 3000);
+  assert.ok(e.movimientos.every(m => m.nombre === 'Verdulería'));
+});
+
+test('una respuesta suelta no afecta a otros pagos y no se pierde en la lectura siguiente', async () => {
+  const a = app(mpFalso({ busqueda: [1, 2].map(i => pago(i, { operation_type: 'payouts', description: '', collector_id: null })) }));
+  await a.apiGuardarClave(TOKEN);
+  let e = await a.apiSincronizar();
+  assert.equal(e.preguntas.length, 2);
+  a.apiCategorizar({ clave: 'p:1', categoria: 'casa', nombre: 'Alquiler' });
+  e = await a.apiSincronizar();
+  assert.equal(e.preguntas.length, 1);
+  assert.equal(e.movimientos.find(m => m.clave === 'p:1').nombre, 'Alquiler');
+});
+
+test('el reporte suma lo que falta, separa impuestos y no repite pagos', async () => {
+  const s = { busqueda: [pago(1)], detalles: { 10: pago(10, { description: 'Farmacity', transaction_amount: 500 }) } };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  s.csv = [CAB, fila(1, 'SETTLEMENT', -1000), fila(10, 'SETTLEMENT', -500, -5), fila(20, 'PAYOUTS', -700), fila(30, 'WITHDRAWAL', -99), fila(30, 'WITHDRAWAL_CANCEL', 99)].join('\n');
+  a.reloj.t = '2026-12-27T16:00:00Z';
+  await a.sincronizar();
+  await a.sincronizar();
+  const e = a.apiEstado();
+  assert.equal(e.sale, 2205);
+  assert.equal(e.porCategoria.salud, 500);
+  assert.equal(e.porCategoria.impuestos, 5);
+  assert.equal(e.preguntas.length, 1);
+  // El de los últimos tres meses y, cuando terminó, el anterior para completar el año.
+  const pedidos = s.pedidos.filter(p => p.cuerpo).map(p => JSON.parse(p.cuerpo));
+  assert.equal(pedidos.length, 2);
+  assert.equal(pedidos[1].end_date, '2026-09-28T03:00:00Z');
+});
+
+test('las devoluciones no cuentan dos veces', async () => {
+  const s = { busqueda: [], detalles: { 10: pago(10, { status: 'refunded', transaction_amount_refunded: 1000 }) } };
+  s.csv = [CAB, fila(10, 'SETTLEMENT', -1000), fila(10, 'REFUND', 1000)].join('\n');
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  await a.sincronizar();
+  const e = a.apiEstado();
+  assert.equal(e.sale, 0);
+  assert.equal(e.entra, 0);
+});
+
+test('un pago devuelto en parte solo cuenta la diferencia', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1, { transaction_amount_refunded: 400 })] }));
+  await a.apiGuardarClave(TOKEN);
+  assert.equal((await a.apiSincronizar()).sale, 600);
+});
+
+test('lee más de una página de pagos', async () => {
+  const a = app(mpFalso({ busqueda: Array.from({ length: 120 }, (_, i) => pago(i + 1)) }));
+  await a.apiGuardarClave(TOKEN);
+  assert.equal((await a.apiSincronizar()).movimientos.length, 120);
+});
+
+test('si una vía falla, la otra sigue y no se saltan días', async () => {
+  const s = { caidaPagos: true, csv: [CAB, fila(20, 'PAYOUTS', -700)].join('\n') };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar(); await a.sincronizar();
+  const e = a.apiEstado();
+  assert.equal(e.sale, 700);
+  assert.match(e.ajustes.error, /500/);
+  assert.equal(a.props_().PAGOS_HASTA, undefined);
+});
+
+test('clave: explica la Public Key, no la muestra y avisa cuando deja de servir', async () => {
+  const s = {};
+  const a = app(mpFalso(s));
+  await assert.rejects(a.apiGuardarClave('APP_USR-0a1b2c3d-1111-2222-3333-444455556666'), /Public Key/);
+  const e = await a.apiGuardarClave(TOKEN);
+  assert.ok(!(JSON.stringify(e) + JSON.stringify(a.g.archivos)).includes(TOKEN));
+  assert.ok(!e.ajustes.cuentaPrueba);
+  s.rechaza = true;
+  assert.match((await a.apiSincronizar()).ajustes.error, /rechazó la clave/);
+  a.avisar();
+  a.avisar();
+  assert.equal(a.g.avisos.length, 1);
+});
+
+test('pasar del ejemplo a la cuenta real no mezcla datos', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1)] }));
+  a.apiAjustes({ ejemplo: true });
+  assert.ok(a.apiEstado().movimientos.length > 5);
+  await a.apiGuardarClave(TOKEN);
+  assert.equal((await a.apiSincronizar()).movimientos.length, 1);
+  assert.ok(a.apiAjustes({ ejemplo: true }).movimientos.length > 5);
+  assert.equal(a.apiAjustes({ ejemplo: false }).movimientos.length, 1);
+});
+
+test('avisa una sola vez por las mismas dudas', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1, { operation_type: 'money_transfer', description: '' })] }));
+  await a.apiGuardarClave(TOKEN); await a.sincronizar();
+  a.avisar(); a.avisar();
+  assert.equal(a.g.avisos.length, 1);
+  assert.equal(a.g.avisos[0][0], 'preguntas');
+});
+
+test('categorías por nombre', async () => {
+  const a = app();
+  const c = (descripcion, x = {}) => a.clasificar_({ descripcion, rubro: '', operacion: 'regular_payment', tipo: 'sale', contraparte: '1', ...x }, {})[0];
+  assert.equal(c('SUBE recarga'), 'transporte');
+  assert.equal(c('Panadería Los Ángeles'), 'comida');
+  assert.equal(c('Barbara Gomez'), '');
+  assert.equal(c('Juan Pérez', { operacion: 'money_transfer' }), '');
+  assert.equal(c('Algo raro', { operacion: 'recurring_payment' }), 'suscripciones');
+});
+
+test('límites, números y CSV', async () => {
+  const a = app();
+  a.apiAjustes({ ejemplo: true });
+  const e = a.apiLimite({ categoria: 'super', monto: '1000' });
+  assert.match(e.consejos[0].titulo, /límite/);
+  assert.equal(a.apiLimite({ categoria: 'super', monto: '' }).limites.length, 0);
+  assert.equal(a.numero_('-1.234,50'), -1234.5);
+  assert.equal(a.numero_('1234.50'), 1234.5);
+  assert.deepEqual(a.csv_('A;B\n"x;""y""";2\n'), [{ A: 'x;"y"', B: '2' }]);
+});
+
+const PERSONA = { nombre: 'Alex', regla: 'ingresos', miIngreso: '1000', suIngreso: '3000', miPorcentaje: '', categorias: [] };
+
+test('reparto según ingresos: cuenta mi parte sin perder lo que salió', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1), pago(2, { description: 'Farmacity' })] }));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  let e = a.apiPersona(PERSONA);
+  assert.equal(e.sale, 2000);
+  e = a.apiCategorizar({ clave: 'p:1', categoria: 'super', reparto: 'persona:' + e.personas[0].id });
+  assert.equal(e.movimientos.find(m => m.clave === 'p:1').miMonto, 250);
+  assert.equal(e.sale, 1250);
+  assert.equal(e.saleCuenta, 2000);
+  assert.deepEqual([e.compartido[0].miParte, e.compartido[0].suParte], [250, 750]);
+  e = a.apiCategorizar({ clave: 'p:1', categoria: 'super', reparto: 'monto:200' });
+  assert.equal(e.porCategoria.super, 200);
+  await a.sincronizar();
+  assert.equal(a.apiEstado().porCategoria.super, 200);
+  assert.equal(a.apiCategorizar({ clave: 'p:1', categoria: 'super', reparto: 'todo' }).sale, 2000);
+});
+
+test('compartir siempre una categoría o un comercio funciona solo', async () => {
+  const s = { busqueda: [pago(1)] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  let e = a.apiPersona({ ...PERSONA, regla: 'mitades', categorias: ['super'] });
+  assert.equal(e.sale, 500);
+  s.busqueda.push(pago(2), pago(3, { description: 'Farmacity' }));
+  e = await a.apiSincronizar();
+  assert.equal(e.sale, 2000);
+  e = a.apiCategorizar({ clave: 'p:3', categoria: 'salud', recordar: true, reparto: 'persona:' + e.personas[0].id });
+  s.busqueda.push(pago(4, { description: 'Farmacity' }));
+  assert.equal((await a.apiSincronizar()).sale, 2000);
+});
+
+test('cambiar ingresos o quitar a la persona no toca los meses anteriores', async () => {
+  const s = { busqueda: [pago(1)] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  const id = a.apiPersona({ ...PERSONA, regla: 'mitades', categorias: ['super'] }).personas[0].id;
+  a.reloj.t = '2027-01-15T15:00:00Z';
+  s.busqueda.push(pago(2, { date_approved: '2027-01-10T12:00:00Z' }));
+  await a.sincronizar();
+  a.apiPersona({ ...PERSONA, id, regla: 'fijo', miPorcentaje: '10', categorias: ['super'] });
+  assert.equal(a.apiEstado('2026-12').sale, 500);
+  assert.equal(a.apiEstado('2027-01').sale, 100);
+  a.apiPersona({ id, quitar: true });
+  assert.equal(a.apiEstado('2026-12').sale, 500);
+});
+
+test('lo que devuelve la otra persona no cuenta como ingreso', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1, { operation_type: 'money_transfer', description: '', collector_id: 777, payer: { id: 5 } })] }));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  let e = a.apiPersona(PERSONA);
+  assert.equal(e.entra, 1000);
+  e = a.apiCategorizar({ clave: 'p:1', categoria: 'otros_ingresos', recordar: true, reparto: 'devuelve:' + e.personas[0].id });
+  assert.equal(e.entra, 0);
+  assert.equal(e.compartido[0].devolvio, 1000);
+});
+
+test('una persona necesita datos válidos', () => {
+  const a = app();
+  assert.throws(() => a.apiPersona({ ...PERSONA, nombre: ' ' }), /nombre/);
+  assert.throws(() => a.apiPersona({ ...PERSONA, suIngreso: '' }), /ingresos/);
+  assert.throws(() => a.apiPersona({ ...PERSONA, regla: 'fijo', miPorcentaje: '120' }), /0 a 100/);
+});
+
+test('períodos: mes, año y fechas, con comparación solo si hay datos', async () => {
+  const dia = (id, d, monto) => pago(id, { date_approved: d + 'T15:00:00Z', transaction_amount: monto });
+  const a = app(mpFalso({ busqueda: [dia(1, '2026-11-01', 100), dia(2, '2026-11-20', 200), dia(3, '2026-11-29', 900), dia(4, '2026-12-05', 450)] }));
+  await a.apiGuardarClave(TOKEN);
+  let e = await a.apiSincronizar();
+  assert.equal(e.sale, 450);
+  assert.equal(e.conclusiones[0].titulo, 'Gastaste 50% más'); // contra los 300 que iban al 27 de noviembre
+  assert.deepEqual([e.acumulado.actual.length, e.acumulado.actual[26], e.acumulado.previo.length], [27, 450, 30]);
+  e = a.apiEstado('2026');
+  assert.equal(e.sale, 1650);
+  assert.deepEqual(e.porMes.map(m => m.sale), [1200, 450]);
+  assert.ok(!e.conclusiones.some(c => /año anterior/.test(c.texto)));
+  e = a.apiEstado('2026-11-20..2026-12-05');
+  assert.equal(e.sale, 1550);
+  assert.equal(a.apiEstado('2026-12-05..2026-11-20').mes, '2026-12');
+  assert.equal(a.apiEstado('2026-11').conclusiones.some(c => /anterior/.test(c.texto)), false);
+});
+
+test('el modo claro u oscuro se recuerda', async () => {
+  const a = app();
+  a.apiAjustes({ ejemplo: true });
+  assert.equal(a.apiEstado().ajustes.tema, 'auto');
+  a.apiAjustes({ tema: 'dark' });
+  a.apiAjustes({ tema: 'cualquiera' });
+  assert.equal(a.apiEstado().ajustes.tema, 'dark');
+});
+
+test('sin conexión no molesta con avisos y se recupera sola', async () => {
+  const s = { busqueda: [pago(1)] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  s.sinRed = true;
+  await a.enSegundoPlano();
+  assert.match(a.apiEstado().ajustes.error, /Sin conexión/);
+  assert.equal(a.g.avisos.length, 0);
+  s.sinRed = false;
+  await a.enSegundoPlano();
+  assert.equal(a.apiEstado().ajustes.error, '');
+  assert.equal(a.apiEstado().sale, 1000);
+});
+
+test('no avisa de noche', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1, { operation_type: 'payouts' })] }), '2026-12-27T05:00:00Z');
+  await a.apiGuardarClave(TOKEN);
+  await a.enSegundoPlano();
+  assert.equal(a.g.avisos.length, 0);
+});
+
+test('cambiar de cuenta durante una lectura no mezcla movimientos', async () => {
+  const s = { busqueda: [pago(1)] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  const vieja = a.sincronizar();
+  a.apiAjustes({ borrarClave: true });
+  a.apiAjustes({ ejemplo: true });
+  await vieja;
+  assert.ok(a.leer_('movimientos').every(m => m.cuenta === 'ejemplo'));
+});
+
+test('cuenta de prueba real de Mercado Pago', { skip: !process.env.MP_TOKEN_PRUEBA }, async () => {
+  const red = p => {
+    const args = ['-s', '-w', '\n%{http_code}', '-H', '@-', 'https://api.mercadopago.com' + p.ruta];
+    if (p.cuerpo) args.push('-H', 'Content-Type: application/json', '-d', p.cuerpo);
+    const t = execFileSync('curl', args, { input: 'Authorization: Bearer ' + p.clave }).toString(), i = t.lastIndexOf('\n');
+    return resp(Number(t.slice(i + 1)), t.slice(0, i));
+  };
+  const a = app(red, null);
+  assert.ok((await a.apiGuardarClave(process.env.MP_TOKEN_PRUEBA)).ajustes.cuentaPrueba, 'solo se permite una cuenta de prueba');
+  await a.sincronizar();
+  assert.equal(a.apiEstado().ajustes.error, '');
+  assert.ok(a.props_().REPORTE_PEDIDO);
+  if (process.env.ESPERAR) {
+    execFileSync('sleep', [process.env.ESPERAR]);
+    await a.sincronizar();
+    assert.equal(a.apiEstado().ajustes.error, '');
+    assert.ok(a.props_().REPORTE_HASTA, 'el reporte todavía no estaba listo');
+  }
+});

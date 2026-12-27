@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' version '8.13.2' }
+
+// La firma vive fuera del código. Sin ella solo se puede crear la versión de pruebas.
+def firma = new Properties()
+def archivoFirma = file(System.getenv('FIRMA') ?: '../../../firma/firma.properties')
+if (archivoFirma.exists()) archivoFirma.withInputStream { firma.load(it) }
+
+android {
+    namespace 'ar.misgastos.app'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'ar.misgastos.app'
+        minSdk 26
+        targetSdk 36
+        versionCode((findProperty('codigo') ?: '2') as int)
+        versionName findProperty('nombre') ?: '1.0-beta2'
+        // Carpeta en línea con version.json y los instaladores. Termina en "/". Vacía = no busca versiones.
+        resValue 'string', 'origen_versiones', findProperty('origenVersiones') ?: 'https://raw.githubusercontent.com/hebelia/expenses-app/main/instalador/'
+        testInstrumentationRunner 'android.app.Instrumentation'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // Las pantallas y los cálculos son los mismos archivos que usaría la versión para iOS.
+    sourceSets.main.assets.srcDirs = ['../../web']
+    signingConfigs {
+        if (firma.ruta) publica {
+            storeFile new File(archivoFirma.parentFile, firma.ruta)
+            storePassword firma.clave
+            keyAlias firma.alias
+            keyPassword firma.clave
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (firma.ruta) signingConfig signingConfigs.publica
+        }
+    }
+}

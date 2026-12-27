@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nombre">Mis gastos</string>
+    <string name="canal">Gastos por responder y consejos</string>
+    <string name="hay_version">Hay una versión nueva</string>
+    <string name="toca_actualizar">Toca para actualizar. No pierdes nada.</string>
+    <string name="actualizada">Mis gastos se actualizó</string>
+    <string name="toca_abrir">Tus datos y tu clave siguen igual.</string>
+    <string name="no_abre">No se pudo mostrar la app. Actualiza Android System WebView en Google Play y vuelve a abrirla.</string>
+    <style name="Tema" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+</resources>

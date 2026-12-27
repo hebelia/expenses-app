@@ -1,0 +1,10 @@
+# La firma y las claves nunca se suben.
+firma/
+*.jks
+*.keystore
+*.properties
+.env*
+build/
+.gradle/
+.idea/
+node_modules/
