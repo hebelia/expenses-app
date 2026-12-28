@@ -1,7 +1,7 @@
 {
-  "codigo": 7,
-  "nombre": "1.0-beta7",
-  "archivo": "mis-gastos-1.0-beta7.apk",
-  "sha256": "2d2589041cc95fcf6f21ec9dc5dd082968517c186130ee092539dadc4ee9f0bd",
-  "novedades": "Dividan según lo que gana cada uno en dólares o en pesos. El sueldo se corrige mes a mes."
+  "codigo": 8,
+  "nombre": "1.0-beta8",
+  "archivo": "mis-gastos-1.0-beta8.apk",
+  "sha256": "2e929f57eeb1febf2ee6a467e1f479dc1af69dcd1a134ba4613fdd38caae902a",
+  "novedades": "Compartido usa siempre tu sueldo de Ingresos. Se puede corregir mes a mes, en los dos móviles."
 }

@@ -772,11 +772,13 @@ window.app = {
 };
 
 try {
+  aplicarSueldo_(); // el de Ingresos manda, también si antes había otro escrito en Compartido
   E = apiEstado();
   if (E.ajustes.ejemplo && !E.ajustes.inicio) { cargarEjemplo_(); E = apiEstado(); }
   if (VISTAS[location.hash.slice(1)]) vista = location.hash.slice(1);
   pintar();
   window.app.alVolver();
+  ponerAlDia(0);
 } catch (e) {
   $('app').innerHTML = `<main><h1>No se pudo abrir</h1><p class="nota mal">${esc(e.message)}</p></main>`;
 }

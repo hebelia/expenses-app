@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -508,4 +508,20 @@ test('al vincular Mercado Pago no se pierde ni se repite nada', async () => {
   await a.sincronizar();
   assert.equal(a.apiEstado().sale, e.sale);
   assert.equal(e.sale, 12100 + 5000);
+});
+
+test('el sueldo de Ingresos reemplaza al que había escrito en Compartido', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1, { transaction_amount: 9000 })] }));
+  await a.apiGuardarClave(TOKEN); await a.sincronizar();
+  a.apiPersona({ nombre: 'Alex', regla: 'ingresos', miIngreso: '4500000', suIngreso: '1000', categorias: ['super'] });
+  // Así quedaban los datos en las versiones anteriores: dos valores distintos y sin moneda.
+  a.g.archivos.ingresos = JSON.stringify({ 777: { sueldo: { monto: 2000, reembolso: 30, recibido: 2020, dia: 1, aPesos: true, desde: '2026-12' }, meses: {}, meta: null } });
+  a.aplicarSueldo_();
+  let e = a.apiEstado();
+  assert.deepEqual([e.personas[0].miIngreso, e.personas[0].miMoneda, e.compartido[0].miParte], [2000, 'USD', 6000]);
+  // Si cambia el sueldo, cambia la división. No se puede pisar desde Compartido.
+  e = await a.apiSueldo({ monto: '3000', reembolso: '30', recibido: '3020', dia: '1', aPesos: true });
+  assert.equal(e.personas[0].parte, 0.75);
+  e = a.apiPersona({ id: e.personas[0].id, nombre: 'Alex', regla: 'ingresos', miIngreso: '5', suIngreso: '1000', suMoneda: 'USD', categorias: ['super'] });
+  assert.equal(e.personas[0].miIngreso, 3000);
 });
