@@ -1,0 +1,1139 @@
+/**
+ * Mis gastos: lee Mercado Pago, categoriza y pregunta lo que no sabe.
+ * No depende de Android ni de iOS: todo lo que necesita del móvil lo pide al objeto global "Movil"
+ * (archivos, red, avisos y clave cifrada). Para otra plataforma basta con escribir ese objeto.
+ *
+ * Las funciones que terminan en "_" son internas. Las que empiezan con "api" las usa la pantalla.
+ */
+
+const DIAS_HISTORIAL = 360; // Mercado Pago no deja consultar más de un año
+const DIAS_POR_REPORTE = 90;
+const DIAS_REPASO = 3; // cada lectura vuelve a mirar unos días atrás, por si algo cambió
+const HORAS_ENTRE_REPORTES = 24;
+const DETALLES_POR_VUELTA = 300;
+
+// ---------------------------------------------------------------- Categorías
+
+// clase: "gasto" suma en lo que sale, "ingreso" en lo que entra, "neutro" no suma.
+const CATEGORIAS = [
+  { id: 'super', nombre: 'Supermercado', clase: 'gasto' },
+  { id: 'comida', nombre: 'Comida afuera', clase: 'gasto' },
+  { id: 'transporte', nombre: 'Transporte', clase: 'gasto' },
+  { id: 'casa', nombre: 'Casa y servicios', clase: 'gasto' },
+  { id: 'suscripciones', nombre: 'Suscripciones', clase: 'gasto' },
+  { id: 'salud', nombre: 'Salud y cuidado', clase: 'gasto' },
+  { id: 'compras', nombre: 'Compras', clase: 'gasto' },
+  { id: 'ocio', nombre: 'Salidas y ocio', clase: 'gasto' },
+  { id: 'educacion', nombre: 'Educación', clase: 'gasto' },
+  { id: 'mascotas', nombre: 'Mascotas', clase: 'gasto' },
+  { id: 'personas', nombre: 'Familia y amigos', clase: 'gasto' },
+  { id: 'deudas', nombre: 'Tarjeta y préstamos', clase: 'gasto' },
+  { id: 'impuestos', nombre: 'Impuestos y comisiones', clase: 'gasto' },
+  { id: 'otros', nombre: 'Otros gastos', clase: 'gasto' },
+  { id: 'sueldo', nombre: 'Sueldo', clase: 'ingreso' },
+  { id: 'ventas', nombre: 'Ventas y trabajos', clase: 'ingreso' },
+  { id: 'rendimientos', nombre: 'Rendimientos', clase: 'ingreso' },
+  { id: 'devoluciones', nombre: 'Devoluciones', clase: 'ingreso' },
+  { id: 'otros_ingresos', nombre: 'Otros ingresos', clase: 'ingreso' },
+  { id: 'propio', nombre: 'Entre mis cuentas', clase: 'neutro' },
+  { id: 'cambio', nombre: 'Cambio de dólares', clase: 'neutro', solo: 'entra' },
+  { id: 'empresa', nombre: 'Lo paga la empresa', clase: 'neutro', solo: 'sale' },
+];
+
+// Se busca la palabra completa en el nombre del comercio y su rubro, sin acentos. Gana la primera.
+const PALABRAS = [
+  ['suscripciones', 'netflix|spotify|disney|hbo|youtube|prime video|amazon prime|paramount|meli|icloud|apple|google one|google|chatgpt|openai|claude|anthropic|canva|twitch|crunchyroll|patreon|discord|cursor|crunchyro|subscription|suscripcion'],
+  ['mascotas', 'veterinaria|veterinario|pet|pets|petshop|puppis|mascotas?|perros?|gatos?|cachorros?|royal canin'],
+  ['salud', 'farmacia|drog|drogueria|farmacity|farmacias|pharmacy|dr ahorro|medic[oa]s?|clinica|hospital|odontolog[oa]|osde|swiss medical|galeno|optica|laboratorio|peluqueria|barberia|estetica|perfumeria|gimnasio|gym|megatlon|sportclub|health|beauty'],
+  ['transporte', 'uber|cabify|didi|sube|taxi|remis|ypf|shell|axion|puma energy|nafta|combustible|estacion de servicio|estacionamiento|parking|peaje|autopistas?|telepase|transport[ae]?|transporte|gas station|fuel'],
+  ['comida', 'pedidosya|rappi|restaurante?s?|resto|bar|cafe|cafeteria|pizzeria|pizza|heladeria|helados|grido|freddo|mcdonald s|mcdonalds|burger king|mostaza|burger|hamburgueseria|parrilla|sushi|empanadas|panaderia|confiteria|starbucks|rotiseria|food and beverage|food'],
+  ['super', 'super|supermercados?|carrefour|coto|jumbo|disco|vea|changomas|dia online|supermercado dia|autoservicio|almacen|verduleria|fruteria|carniceria|pescaderia|fiambreria|dietetica|granja|chino|kiosco|maxikiosco|kiosko|maxiconsumo|vital|makro|market|minimarket|grocery|groceries'],
+  ['casa', 'edenor|edesur|edelap|epec|metrogas|naturgy|camuzzi|aysa|absa|telecentro|fibertel|flow|personal flow|telecom personal|movistar|claro|tuenti|telecom|directv|internet|alquiler|expensas|inmobiliaria|ferreteria|easy|sodimac|pintureria|utilities|servicios publicos'],
+  ['educacion', 'universidad|facultad|colegio|escuela|instituto|curso|cursos|udemy|coursera|coderhouse|platzi|duolingo|libreria|education'],
+  ['ocio', 'cine|cinemark|cinepolis|hoyts|teatro|entradas|ticketek|passline|allaccess|ticketmaster|steam|blizzard|riot|riot games|playstation|xbox|nintendo|boliche|hotel|airbnb|booking|despegar|aerolineas|flybondi|jetsmart|entertainment'],
+  ['deudas', 'tarjeta de credito|resumen visa|resumen mastercard|prestamo|cuota prestamo|mercado credito|cuotas sin tarjeta'],
+  ['impuestos', 'arca|afip|arba|agip|rentas|monotributo|patente|impuestos?|iibb|percepcion|sellos|comision|tax|taxes'],
+  ['compras', 'mercado ?libre|vivero|shein|temu|tiendanube|fravega|garbarino|musimundo|zara|indumentaria|ropa|zapateria|calzado|dexter|nike|adidas|bazar|jugueteria|electronica|tienda|clothing|retail'],
+].map(([cat, palabras]) => [cat, new RegExp('(^| )(' + palabras + ')( |$)')]);
+
+// Descripciones que no dicen a quién se le pagó.
+const GENERICAS = /^(|varios|producto|productos|venta|pago|compra|transferencia|bank transfer|transfer|money transfer|dinero|qr|pago qr|venta presencial|order|cobro|var|pago a comercio|retiro|sin detalle|money out|default item|generic item|\d+ items? adicional(es)?|(cobro|ticket|orden|order) [0-9a-f ]{6,})$/;
+
+// ---------------------------------------------------------------- Datos guardados en el móvil
+
+function leer_(nombre) { return JSON.parse(Movil.leer(nombre) || '[]'); }
+function guardar_(nombre, filas) {
+  if (!Movil.guardar(nombre, JSON.stringify(filas))) throw new Error('No se pudo guardar. ¿Queda espacio en el móvil?');
+}
+function props_() { return JSON.parse(Movil.leer('ajustes') || '{}'); }
+function prop_(k) { const v = props_()[k]; return v === undefined ? null : v; }
+function ponerProp_(k, v) {
+  const p = props_();
+  if (v === null || v === undefined) delete p[k]; else p[k] = String(v);
+  guardar_('ajustes', p);
+}
+function esEjemplo_() { return prop_('VER_EJEMPLO') === 'si' || (!Movil.hayClave() && prop_('IMPORTADO') !== 'si'); }
+function cuenta_() { return esEjemplo_() ? 'ejemplo' : prop_('CUENTA'); }
+
+// ---------------------------------------------------------------- Utilidades
+
+function texto_(s) { return String(s === undefined || s === null ? '' : s).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 160); }
+function normal_(s) {
+  return texto_(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function numero_(s) {
+  if (typeof s === 'number') return s;
+  let t = String(s || '').trim();
+  if (t.lastIndexOf(',') > t.lastIndexOf('.')) t = t.replace(/\./g, '').replace(',', '.');
+  else t = t.replace(/,/g, '');
+  const n = Number(t);
+  return isFinite(n) ? n : 0;
+}
+function redondear_(n) { return Math.round(n * 100) / 100; }
+function iso_(f) {
+  const d = new Date(f);
+  return isNaN(d) ? '' : d.toISOString();
+}
+// Argentina está siempre en UTC-3.
+function dia_(iso) { return new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString().slice(0, 10); }
+function ahora_() { return new Date(); }
+function categoria_(id) { return CATEGORIAS.filter(c => c.id === id)[0]; }
+function pesos_(n) { return '$' + Math.round(n).toString().replace(/\B(?=(\d{3})+$)/g, '.'); }
+
+function csv_(texto) {
+  const lineas = [];
+  let fila = [], campo = '', comillas = false;
+  const primera = texto.split('\n', 1)[0];
+  const sep = primera.split(';').length > primera.split(',').length ? ';' : ',';
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (comillas) {
+      if (c === '"' && texto[i + 1] === '"') { campo += '"'; i++; }
+      else if (c === '"') comillas = false;
+      else campo += c;
+    } else if (c === '"') comillas = true;
+    else if (c === sep) { fila.push(campo); campo = ''; }
+    else if (c === '\n') { fila.push(campo); lineas.push(fila); fila = []; campo = ''; }
+    else if (c !== '\r' && c !== '\ufeff') campo += c;
+  }
+  if (campo || fila.length) { fila.push(campo); lineas.push(fila); }
+  const cab = (lineas.shift() || []).map(c => c.trim());
+  return lineas.filter(f => f.length > 1).map(f => {
+    const o = {};
+    cab.forEach((c, i) => { o[c] = f[i] || ''; });
+    return o;
+  });
+}
+
+// ---------------------------------------------------------------- Mercado Pago
+
+/** El móvil agrega la clave y solo deja pasar las consultas permitidas. */
+function pedir_(ruta, cuerpo, claveNueva) {
+  return new Promise(listo => Movil.pedir((codigo, texto) => listo({ codigo: codigo, texto: texto }), ruta, cuerpo ? JSON.stringify(cuerpo) : '', claveNueva || ''));
+}
+async function llamar_(ruta, cuerpo) {
+  const r = await pedir_(ruta, cuerpo);
+  if (r.codigo === 0) throw new Error(SIN_CONEXION);
+  if (r.codigo === 401) throw new Error('Mercado Pago rechazó la clave. Pega una nueva en Ajustes.');
+  if (r.codigo >= 300) throw new Error('Mercado Pago respondió con el error ' + r.codigo + ' en ' + ruta.split('?')[0]);
+  return r.texto;
+}
+const SIN_CONEXION = 'Sin conexión. Se vuelve a intentar solo.';
+
+/**
+ * Fuentes de datos. Cada una devuelve { pagos: [...], filas: [...] } con lo que manda Mercado Pago.
+ * Si Mercado Pago cierra una vía, se cambia o se agrega aquí y el resto de la app sigue igual.
+ */
+const FUENTES = {
+  // Consulta directa de pagos: rápida.
+  pagos: async function () {
+    // PAGOS_ANIO: ya se leyó el historial completo una vez.
+    const desde = prop_('PAGOS_ANIO') && prop_('PAGOS_HASTA');
+    const fin = ahora_();
+    let ini = desde ? new Date(desde).getTime() - DIAS_REPASO * 864e5 : fin.getTime() - DIAS_HISTORIAL * 864e5;
+    const vistos = {};
+    for (; ini < fin.getTime(); ini += 30 * 864e5) {
+      const tramo = '&begin_date=' + new Date(ini).toISOString() + '&end_date=' + new Date(Math.min(ini + 30 * 864e5, fin.getTime())).toISOString();
+      for (const filtro of ['', '&payer.id=' + prop_('CUENTA')]) {
+        for (let desdeFila = 0; ; desdeFila += 50) {
+          const d = JSON.parse(await llamar_('/v1/payments/search?sort=date_last_updated&criteria=asc&range=date_last_updated' +
+            tramo + '&limit=50&offset=' + desdeFila + filtro));
+          d.results.forEach(p => { vistos[p.id] = p; });
+          if (!d.results.length || desdeFila + 50 >= d.paging.total) break;
+        }
+      }
+    }
+    return { pagos: Object.keys(vistos).map(k => vistos[k]), filas: [], alGuardar: () => { ponerProp_('PAGOS_HASTA', fin.toISOString()); ponerProp_('PAGOS_ANIO', 'si'); } };
+  },
+
+  // Reporte "Todas las transacciones": más completo, pero tarda unos minutos en generarse.
+  // Se pide en una vuelta y se recoge en otra.
+  reporte: async function () {
+    const base = '/v1/account/settlement_report';
+    const nada = { pagos: [], filas: [] };
+    const pedido = JSON.parse(prop_('REPORTE_PEDIDO') || 'null');
+    if (pedido) {
+      // El número de reporte cambia cuando termina, así que se reconoce por sus fechas.
+      const lista = [];
+      for (let i = 0; i < 1000; i += 50) {
+        const d = JSON.parse(await llamar_(base + '/search?limit=50&offset=' + i));
+        (d.results || []).forEach(r => lista.push(r));
+        if (!d.results || i + 50 >= d.paging.total) break;
+      }
+      const listo = lista.filter(r => r.file_name && /\.csv$/i.test(r.file_name) &&
+        r.begin_date === pedido.desde && r.end_date === pedido.hasta &&
+        new Date(r.date_created) >= new Date(new Date(pedido.cuando).getTime() - 60e3))[0];
+      if (listo) {
+        const texto = await llamar_(base + '/' + encodeURIComponent(listo.file_name));
+        if (!/SOURCE_ID/.test(texto.split('\n', 1)[0])) throw new Error('El reporte de Mercado Pago cambió de formato.');
+        return { pagos: [], filas: csv_(texto), alGuardar: () => {
+          if (!pedido.atras) ponerProp_('REPORTE_HASTA', pedido.hasta);
+          if (pedido.atras || !prop_('REPORTE_ATRAS')) ponerProp_('REPORTE_ATRAS', pedido.desde);
+          ponerProp_('REPORTE_PEDIDO', null);
+        } };
+      }
+      if (ahora_() - new Date(pedido.cuando) < HORAS_ENTRE_REPORTES * 3600e3) return nada;
+    }
+    const sinMs = f => new Date(f).toISOString().slice(0, 19) + 'Z';
+    const pedir = async (ini, fin, atras) => {
+      const r = JSON.parse(await llamar_(base, { begin_date: sinMs(ini), end_date: sinMs(fin) }));
+      ponerProp_('REPORTE_PEDIDO', JSON.stringify({ desde: r.begin_date, hasta: r.end_date, cuando: ahora_().toISOString(), atras: atras }));
+    };
+    const ahora = ahora_().getTime(), ultimo = prop_('REPORTE_CUANDO'), hasta = prop_('REPORTE_HASTA');
+    if (!ultimo || ahora - new Date(ultimo) >= HORAS_ENTRE_REPORTES * 3600e3) {
+      await pedir(hasta ? new Date(hasta).getTime() - DIAS_REPASO * 864e5 : ahora - DIAS_POR_REPORTE * 864e5, ahora, false);
+      ponerProp_('REPORTE_CUANDO', ahora_().toISOString());
+    } else if (hasta) {
+      // Primero lo reciente; después completa el año hacia atrás, de a tres meses.
+      const viejo = prop_('REPORTE_ATRAS') ? new Date(prop_('REPORTE_ATRAS')).getTime() : ahora - DIAS_POR_REPORTE * 864e5;
+      const tope = ahora - DIAS_HISTORIAL * 864e5;
+      if (viejo > tope + 2 * 864e5) await pedir(Math.max(tope, viejo - DIAS_POR_REPORTE * 864e5), viejo, true);
+    }
+    return nada;
+  },
+};
+
+// ---------------------------------------------------------------- De Mercado Pago a "movimiento"
+
+function deApi_(p, yo) {
+  const cobra = String(p.collector_id || (p.collector && p.collector.id) || '');
+  const paga = String((p.payer && p.payer.id) || p.payer_id || '');
+  const entra = cobra === String(yo);
+  const punto = p.point_of_interaction || {};
+  const negocio = punto.business_info || {};
+  const devuelto = numero_(p.transaction_amount_refunded);
+  const total = numero_(p.transaction_amount);
+  let estado = 'espera';
+  if (p.status === 'approved') estado = 'ok';
+  if (p.status === 'refunded' || p.status === 'charged_back' || (total > 0 && devuelto >= total)) estado = 'devuelto';
+  if (p.status === 'cancelled' || p.status === 'rejected') estado = 'anulado';
+  return {
+    clave: 'p:' + p.id, fecha: iso_(p.date_approved || p.date_created), tipo: entra ? 'entra' : 'sale',
+    monto: redondear_(estado === 'ok' ? total - devuelto : total), moneda: p.currency_id || 'ARS',
+    descripcion: texto_(p.description), rubro: texto_(negocio.branch),
+    contraparte: entra ? (paga === cobra ? '' : paga) : cobra,
+    operacion: entra && p.payment_type_id === 'bank_transfer' ? 'bank_transfer' : entra && paga === cobra && p.operation_type === 'money_transfer' ? 'account_fund' : texto_(p.operation_type),
+    estado: estado, fuente: 'pagos', detalle: 'si',
+  };
+}
+
+/** Según cómo esté configurado, el reporte trae o no el detalle de la venta. Aquí se le quita lo que sobra. */
+function detalleReporte_(s) {
+  return texto_(texto_(s).replace(/"/g, ' ').replace(/^\s*\+\s*(?=\d+ item)/i, '').replace(/\*/g, ' ').replace(/\s+/g, ' ').trim().replace(/^producto de (?=\S)/i, ''));
+}
+
+function deReporte_(f) {
+  const tipoFila = (f.TRANSACTION_TYPE || '').toUpperCase();
+  const monto = numero_(f.TRANSACTION_AMOUNT);
+  const real = numero_(f.REAL_AMOUNT);
+  const signo = real || monto;
+  const fecha = iso_(f.TRANSACTION_DATE || f.SETTLEMENT_DATE);
+  if (!fecha || (!monto && !real)) return [];
+  const pago = tipoFila === 'SETTLEMENT';
+  const clave = pago && f.SOURCE_ID ? 'p:' + f.SOURCE_ID : ['r', f.SOURCE_ID, tipoFila, monto, fecha].join(':');
+  const base = {
+    clave: clave, fecha: fecha, tipo: signo < 0 ? 'sale' : 'entra', monto: redondear_(Math.abs(monto || real)), moneda: 'ARS',
+    descripcion: '', rubro: '', contraparte: '', operacion: tipoFila.toLowerCase(), estado: 'ok', fuente: 'reporte',
+    detalle: pago && f.SOURCE_ID ? 'falta' : 'si',
+  };
+  if (pago) {
+    const medio = f.PAYMENT_METHOD_TYPE, venta = detalleReporte_(f.SALE_DETAIL);
+    base.descripcion = venta;
+    if (f.POS_ID) base.contraparte = 'caja-' + f.POS_ID;
+    if (/mercado ?libre/i.test(f.BUSINESS_UNIT || '')) base.rubro = 'Mercado Libre';
+    if (medio === 'bank_transfer') base.operacion = 'bank_transfer';
+    else if (/^qr$/i.test(f.SUB_UNIT || '')) base.operacion = 'qr';
+    // El rendimiento diario de la cuenta: entra dinero sin medio de pago. No hay más detalle que pedir.
+    else if (medio === '' && 'SALE_DETAIL' in f && !venta && base.tipo === 'entra') { base.operacion = 'rendimiento'; base.detalle = 'si'; }
+    if (base.tipo === 'entra' && f.PAYER_NAME) base.quien = texto_(f.PAYER_NAME);
+  }
+  const lista = [base];
+  // Lo que Mercado Pago descuenta aparte del pago.
+  [['TAXES_AMOUNT', 'Impuestos', 'impuesto'], ['FEE_AMOUNT', 'Comisión de Mercado Pago', 'comision']].forEach(([col, nombre, op]) => {
+    const n = numero_(f[col]);
+    if (n) lista.push(Object.assign({}, base, { clave: clave + ':' + op, tipo: n < 0 ? 'sale' : 'entra', monto: redondear_(Math.abs(n)), descripcion: nombre, rubro: '', contraparte: '', quien: '', operacion: op, detalle: 'si' }));
+  });
+  return lista;
+}
+
+const DEVOLUCION = /^(refund|chargeback|dispute)/;
+/** Fila del reporte que no es un pago con detalle, ni un impuesto o comisión. */
+function esFilaSuelta_(m) { return m.clave.indexOf('r:') === 0 && !/^(impuesto|comision)$/.test(m.operacion); }
+function idDe_(m) { return m.clave.split(':')[1]; }
+
+/** Une lo nuevo con lo guardado, sin repetir y sin tocar lo que la persona ya eligió. Modifica "guardados". */
+function unir_(guardados, nuevos, cuenta) {
+  const indice = {};
+  guardados.forEach(m => { if (m.cuenta === cuenta) indice[m.clave] = m; });
+  nuevos.forEach(n => {
+    let m = indice[n.clave];
+    if (n.fuente === 'reporte' && DEVOLUCION.test(n.operacion)) {
+      // Si conocemos el pago original, basta con volver a pedir su detalle: ahí ya viene lo devuelto.
+      const original = indice['p:' + idDe_(n)];
+      if (original && original.fuente === 'pagos') { if (original.estado === 'ok') original.detalle = 'falta'; return; }
+    }
+    // El mismo movimiento puede venir por las dos vías: vale el de la consulta, que trae más datos.
+    if (esFilaSuelta_(n) && indice['p:' + idDe_(n)]) return;
+    if (m) {
+      if (n.fuente === 'reporte') {
+        // Un reporte con más columnas completa lo que faltaba, sin pisar lo que dijo la consulta.
+        if (m.fuente === 'reporte') m.operacion = n.operacion;
+        if (n.detalle === 'si') m.detalle = 'si';
+        ['descripcion', 'contraparte', 'rubro', 'quien'].forEach(k => { if (!m[k] && n[k]) m[k] = n[k]; });
+        return;
+      }
+      Object.keys(n).forEach(k => { if (n[k] || !/^(descripcion|contraparte|rubro)$/.test(k)) m[k] = n[k]; });
+    } else {
+      if (n.estado === 'espera' || n.estado === 'anulado') return;
+      m = Object.assign({ cuenta: cuenta, categoria: '', origen: '', nota: '', reparto: null, origenReparto: '' }, n);
+      guardados.push(m);
+      indice[n.clave] = m;
+    }
+    if (n.fuente === 'pagos') {
+      guardados.forEach(o => { if (o.cuenta === cuenta && esFilaSuelta_(o) && idDe_(o) === idDe_(n)) o.estado = 'anulado'; });
+    }
+  });
+  // Un retiro cancelado no salió nunca: no cuentan ni el retiro ni su cancelación.
+  const cancelados = {};
+  guardados.forEach(m => { if (m.cuenta === cuenta && /_cancel$/.test(m.operacion)) cancelados[idDe_(m)] = true; });
+  guardados.forEach(m => { if (m.cuenta === cuenta && esFilaSuelta_(m) && cancelados[idDe_(m)] && !DEVOLUCION.test(m.operacion)) m.estado = 'anulado'; });
+  return guardados;
+}
+
+// ---------------------------------------------------------------- Categorizar
+
+/** Con qué se recuerda una respuesta: la cuenta que cobra o, si no, el nombre del comercio. */
+function llave_(m) {
+  const nombre = normal_(m.descripcion);
+  if (!GENERICAS.test(nombre) && !esTransferencia_(m)) return 'n:' + nombre;
+  if (m.contraparte) return 'c:' + m.contraparte;
+  return '';
+}
+/** Para los que no se distinguen entre sí: permite responder todos juntos si la persona lo pide. */
+function grupo_(m) {
+  if (llave_(m)) return '';
+  return /payout|withdraw/.test(m.operacion) ? 'o:bancos' : esTransferencia_(m) ? 'o:transferencias' : 'o:sin nombre';
+}
+function regla_(m, reglas) { return reglas[m.tipo + '|' + (llave_(m) || grupo_(m))]; }
+function esTransferencia_(m) { return /transfer|payout|withdraw/.test(m.operacion); }
+
+/** Devuelve [categoria, origen]. Categoría vacía = hay que preguntar. */
+function clasificar_(m, reglas, sueldo) {
+  const suya = regla_(m, reglas);
+  if (suya) return [suya.categoria, 'regla'];
+  if (/^(impuesto|comision)$/.test(m.operacion)) return ['impuestos', 'auto'];
+  if (DEVOLUCION.test(m.operacion)) return m.tipo === 'entra' ? ['devoluciones', 'auto'] : ['', ''];
+  const t = normal_(m.descripcion + ' ' + m.rubro);
+  if (/investment|rendimiento/.test(m.operacion) || /(^| )rendimientos?( |$)/.test(t)) return [m.tipo === 'entra' ? 'rendimientos' : 'propio', 'auto'];
+  if (esCambio_(m, sueldo)) return ['cambio', 'auto'];
+  if (m.tipo === 'entra') return ['otros_ingresos', 'auto'];
+  if (!esTransferencia_(m)) {
+    for (const [cat, re] of PALABRAS) if (re.test(t)) return [cat, 'auto'];
+    if (m.operacion === 'recurring_payment') return ['suscripciones', 'auto'];
+  }
+  return ['', ''];
+}
+
+function reglas_(cuenta) {
+  const r = {};
+  leer_('reglas').forEach(x => { if (x.cuenta === cuenta) r[x.llave] = x; });
+  return r;
+}
+
+function categorizarTodo_(movs, cuenta) {
+  const reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo, personas = leer_('personas'), mes = dia_(ahora_()).slice(0, 7);
+  movs.forEach(m => {
+    if (m.cuenta !== cuenta || m.detalle === 'falta') return;
+    if (m.origen !== 'manual') {
+      const r = clasificar_(m, reglas, sueldo);
+      m.categoria = r[0];
+      m.origen = r[1];
+    }
+    repartir_(m, regla_(m, reglas), personas, mes);
+  });
+}
+
+// ---------------------------------------------------------------- Gastos compartidos
+
+/*
+ * personas: { id, nombre, regla: 'ingresos' | 'mitades' | 'fijo', miIngreso, suIngreso, miPorcentaje, categorias, desde, oculta }
+ * movimiento.reparto, si se comparte:
+ *   { persona, parte }           "parte" es la fracción que paga la dueña de la app
+ *   { persona: '', monto }       un monto escrito a mano
+ *   { persona, devuelve: true }  dinero que entra porque la otra persona devolvió su parte
+ * La fracción queda guardada en cada gasto: si cambian los ingresos, los meses anteriores no se tocan.
+ */
+
+function parte_(p) {
+  if (p.regla === 'mitades') return 0.5;
+  if (p.regla === 'fijo') return p.miPorcentaje / 100;
+  return p.miIngreso / (p.miIngreso + p.suIngreso);
+}
+function miMonto_(m) {
+  if (m.tipo !== 'sale' || !m.reparto) return m.monto;
+  if (m.reparto.monto !== undefined) return Math.min(m.reparto.monto, m.monto);
+  return m.reparto.parte === undefined ? m.monto : redondear_(m.monto * m.reparto.parte);
+}
+
+/** Convierte lo que elige la pantalla ("todo", "persona:ID", "devuelve:ID", "monto:123") en un reparto. */
+function reparto_(eleccion, personas) {
+  const [tipo, valor] = String(eleccion || '').split(':');
+  if (tipo === 'monto') return { persona: '', monto: Math.max(0, numero_(valor)) };
+  const p = personas.filter(x => x.id === valor)[0];
+  if (!p) return null;
+  return tipo === 'devuelve' ? { persona: p.id, devuelve: true } : { persona: p.id, parte: parte_(p) };
+}
+
+/** Orden: lo elegido a mano, lo recordado para ese comercio y, si no, las categorías que se comparten siempre. */
+function repartir_(m, regla, personas, mes) {
+  const suMes = dia_(m.fecha).slice(0, 7);
+  if (m.origenReparto !== 'manual') {
+    if (regla && regla.reparto) {
+      const nuevo = reparto_(regla.reparto, personas);
+      const igual = nuevo && m.reparto && nuevo.persona === m.reparto.persona && !nuevo.devuelve === !m.reparto.devuelve;
+      if (!igual) m.reparto = nuevo;
+    } else if (suMes >= mes) {
+      const p = m.tipo === 'sale' && personas.filter(x => !x.oculta && x.categorias.indexOf(m.categoria) >= 0 && dia_(m.fecha) >= x.desde)[0];
+      m.reparto = p ? { persona: p.id, parte: parte_(p) } : null;
+    }
+  }
+  if (suMes >= mes && m.reparto && m.reparto.parte !== undefined) {
+    const p = personas.filter(x => x.id === m.reparto.persona && !x.oculta)[0];
+    if (p) m.reparto.parte = parte_(p);
+  }
+}
+
+/** Lo compartido del mes con cada persona. */
+function compartido_(movs, personas) {
+  return personas.map(p => {
+    const suyos = movs.filter(m => m.estado === 'ok' && m.moneda === 'ARS' && m.reparto && m.reparto.persona === p.id);
+    const gastos = suyos.filter(m => m.tipo === 'sale' && clase_(m) === 'gasto');
+    const total = redondear_(gastos.reduce((s, m) => s + m.monto, 0));
+    return {
+      id: p.id, nombre: p.nombre, total: total, miParte: suma_(gastos), suParte: redondear_(total - suma_(gastos)),
+      devolvio: redondear_(suyos.filter(m => m.reparto.devuelve).reduce((s, m) => s + m.monto, 0)),
+    };
+  }).filter(x => x.total || x.devolvio);
+}
+
+function apiPersona(d) {
+  const personas = leer_('personas'), nombre = texto_(d.nombre);
+  const previa = personas.filter(p => p.id === d.id)[0];
+  if (d.quitar) {
+    if (previa) previa.oculta = true;
+  } else {
+    if (!nombre) throw new Error('Escribe un nombre.');
+    const p = {
+      id: previa ? previa.id : 'p' + ahora_().getTime().toString(36) + Math.random().toString(36).slice(2, 8), nombre: nombre, regla: d.regla,
+      miIngreso: numero_(d.miIngreso), suIngreso: numero_(d.suIngreso), miPorcentaje: numero_(d.miPorcentaje),
+      categorias: (d.categorias || []).filter(c => categoria_(c) && categoria_(c).clase === 'gasto'),
+      desde: previa ? previa.desde : dia_(ahora_()).slice(0, 7) + '-01',
+    };
+    if (['ingresos', 'mitades', 'fijo'].indexOf(p.regla) < 0) throw new Error('Elige cómo repartir.');
+    if (p.regla === 'ingresos' && !(p.miIngreso > 0 && p.suIngreso > 0)) throw new Error('Escribe los dos ingresos.');
+    if (p.regla === 'fijo' && !(d.miPorcentaje !== '' && p.miPorcentaje >= 0 && p.miPorcentaje <= 100)) throw new Error('Tu porcentaje va de 0 a 100.');
+    // Una categoría se comparte siempre con una sola persona.
+    personas.forEach(o => { if (o !== previa) o.categorias = o.categorias.filter(c => p.categorias.indexOf(c) < 0); });
+    if (previa) personas[personas.indexOf(previa)] = p; else personas.push(p);
+  }
+  guardar_('personas', personas);
+  const movs = leer_('movimientos');
+  movs.map(m => m.cuenta).filter((c, i, l) => l.indexOf(c) === i).forEach(c => categorizarTodo_(movs, c));
+  guardar_('movimientos', movs);
+  return apiEstado(d.mes);
+}
+
+// ---------------------------------------------------------------- Lectura automática
+
+let lectura = null;
+
+/** Corre sola cada hora y al abrir la app. Nunca hay dos lecturas a la vez. */
+function sincronizar() {
+  const cuenta = cuenta_();
+  if (lectura && lectura.cuenta === cuenta) return lectura.promesa;
+  const esta = { cuenta: cuenta };
+  esta.promesa = (lectura ? lectura.promesa : Promise.resolve()).then(leerTodo_).finally(() => { if (lectura === esta) lectura = null; });
+  lectura = esta;
+  return esta.promesa;
+}
+
+async function leerTodo_() {
+  if (esEjemplo_()) { cargarEjemplo_(); return; }
+  try { await actualizarDolar_(cuenta_()); } catch (e) { /* se intenta en la próxima lectura */ }
+  if (!Movil.hayClave()) return; // solo hay reportes importados
+  // Desde esta versión se aprovechan más datos del reporte: se vuelve a pedir una vez.
+  if (prop_('FORMATO') !== '2') {
+    LECTURA.filter(k => /^REPORTE/.test(k)).forEach(k => ponerProp_(k, null));
+    ponerProp_('FORMATO', '2');
+  }
+  const cuenta = prop_('CUENTA');
+  const errores = [];
+  let leidas = 0;
+  for (const nombre of Object.keys(FUENTES)) {
+    try {
+      const d = await FUENTES[nombre]();
+      // Si mientras tanto cambió la clave, esto ya no corresponde a la cuenta activa.
+      if (cuenta_() !== cuenta) return;
+      let nuevos = d.pagos.map(p => deApi_(p, cuenta));
+      d.filas.forEach(f => { nuevos = nuevos.concat(deReporte_(f)); });
+      if (nuevos.length) incorporar_(nuevos, cuenta);
+      if (d.alGuardar) d.alGuardar();
+      leidas++;
+    } catch (e) {
+      errores.push(e.message);
+    }
+  }
+  try { await completarDetalles_(cuenta); } catch (e) { errores.push(e.message); }
+  if (cuenta_() !== cuenta) return;
+  ponerProp_('ERROR', errores.length ? errores.filter((e, i) => errores.indexOf(e) === i).join(' ') : null);
+  if (leidas) ponerProp_('ULTIMA', ahora_().toISOString());
+}
+
+function incorporar_(nuevos, cuenta) {
+  const movs = leer_('movimientos');
+  unir_(movs, nuevos, cuenta);
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+}
+
+/** El reporte no trae el nombre del comercio: se pide pago por pago. */
+async function completarDetalles_(cuenta) {
+  const faltan = leer_('movimientos').filter(m => m.cuenta === cuenta && m.detalle === 'falta').slice(0, DETALLES_POR_VUELTA);
+  if (!faltan.length) return;
+  const nuevos = [], sinDetalle = {};
+  for (let i = 0; i < faltan.length; i += 5) {
+    const grupo = faltan.slice(i, i + 5);
+    const respuestas = await Promise.all(grupo.map(m => pedir_('/v1/payments/' + idDe_(m))));
+    respuestas.forEach((r, j) => {
+      if (r.codigo === 200) nuevos.push(deApi_(JSON.parse(r.texto), cuenta));
+      // 403 y 404 no se van a arreglar solos. Con otros errores se reintenta en la próxima vuelta.
+      else if (r.codigo === 403 || r.codigo === 404) sinDetalle[grupo[j].clave] = true;
+    });
+  }
+  if (cuenta_() !== cuenta) return;
+  const movs = leer_('movimientos');
+  movs.forEach(m => { if (m.cuenta === cuenta && sinDetalle[m.clave]) m.detalle = 'no hay'; });
+  unir_(movs, nuevos, cuenta);
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+}
+
+// ---------------------------------------------------------------- Resumen, preguntas y consejos
+
+function clase_(m) {
+  if (m.estado !== 'ok' || m.moneda !== 'ARS') return 'neutro';
+  if (m.reparto && m.reparto.devuelve) return 'neutro';
+  if (!m.categoria) return m.tipo === 'sale' ? 'gasto' : 'ingreso';
+  if (categoria_(m.categoria).clase === 'neutro') return 'neutro';
+  return m.tipo === 'sale' ? 'gasto' : 'ingreso';
+}
+/** Suma lo que paga la persona al final, no lo que salió de su cuenta. */
+function suma_(l) { return redondear_(l.reduce((s, m) => s + miMonto_(m), 0)); }
+function mesAnterior_(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  return m === 1 ? (a - 1) + '-12' : a + '-' + ('0' + (m - 1)).slice(-2);
+}
+/** Un período es un mes "2026-12", un año "2026" o dos fechas "2026-12-01..2026-12-15". "previo" es con qué compararlo. */
+function periodo_(id, hoy) {
+  let m;
+  if ((m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(id || '')) && m[1] <= m[2]) {
+    const largo = dias_(m[1], m[2]);
+    return { id: id, tipo: 'fechas', desde: m[1], hasta: m[2], previo: { desde: masDias_(m[1], -largo), hasta: masDias_(m[1], -1) } };
+  }
+  if (/^\d{4}$/.test(id || '')) return { id: id, tipo: 'anio', desde: id + '-01-01', hasta: id + '-12-31', previo: { desde: id - 1 + '-01-01', hasta: id - 1 + '-12-31' } };
+  const mes = /^\d{4}-\d{2}$/.test(id || '') ? id : hoy.slice(0, 7), antes = mesAnterior_(mes);
+  return { id: mes, tipo: 'mes', desde: mes + '-01', hasta: finDeMes_(mes), previo: { desde: antes + '-01', hasta: finDeMes_(antes) } };
+}
+function masDias_(dia, n) { return new Date(Date.parse(dia) + n * 864e5).toISOString().slice(0, 10); }
+function dias_(desde, hasta) { return Math.round((Date.parse(hasta) - Date.parse(desde)) / 864e5) + 1; }
+function finDeMes_(mes) { const [a, m] = mes.split('-').map(Number); return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10); }
+function entre_(movs, p) { return movs.filter(m => { const d = dia_(m.fecha); return d >= p.desde && d <= p.hasta; }); }
+
+/** Gasto acumulado día por día, y el del período anterior para comparar. */
+function acumulado_(movs, p, hoy) {
+  const serie = (q, tope) => {
+    const porDia = {};
+    entre_(movs, q).filter(m => clase_(m) === 'gasto').forEach(m => { const d = dia_(m.fecha); porDia[d] = (porDia[d] || 0) + miMonto_(m); });
+    const l = [];
+    let total = 0;
+    for (let d = q.desde; d <= q.hasta && d <= tope; d = masDias_(d, 1)) { total += porDia[d] || 0; l.push(Math.round(total)); }
+    return l;
+  };
+  return { largo: dias_(p.desde, p.hasta), actual: serie(p, hoy), previo: hayDatos_(movs, p.previo) ? serie(p.previo, hoy) : [] };
+}
+/** El período anterior solo sirve para comparar si la app tiene datos desde su comienzo. */
+function hayDatos_(movs, q) { return movs.some(m => !m.calculado && dia_(m.fecha) <= masDias_(q.desde, 3)); }
+
+function porMes_(movs) {
+  const r = {};
+  movs.forEach(m => {
+    const c = clase_(m), k = dia_(m.fecha).slice(0, 7);
+    if (c === 'neutro') return;
+    r[k] = r[k] || { mes: k, entra: 0, sale: 0 };
+    r[k][c === 'gasto' ? 'sale' : 'entra'] = redondear_(r[k][c === 'gasto' ? 'sale' : 'entra'] + miMonto_(m));
+  });
+  return Object.keys(r).sort().map(k => r[k]);
+}
+
+function conclusiones_(movs, p, hoy, reglas) {
+  const lista = [], suyos = entre_(movs, p), gastos = suyos.filter(m => clase_(m) === 'gasto'), total = suma_(gastos);
+  if (!total) return lista;
+  const enCurso = hoy >= p.desde && hoy < p.hasta;
+  const pasaron = dias_(p.desde, enCurso ? hoy : p.hasta);
+  const corto = d => Number(d.slice(8)) + '/' + Number(d.slice(5, 7));
+
+  if (hayDatos_(movs, p.previo)) {
+    let hasta = p.previo.hasta;
+    if (enCurso) hasta = p.tipo === 'anio' ? p.previo.desde.slice(0, 4) + hoy.slice(4) : masDias_(p.previo.desde, pasaron - 1);
+    if (hasta > p.previo.hasta) hasta = p.previo.hasta;
+    const antes = suma_(entre_(movs, { desde: p.previo.desde, hasta: hasta }).filter(m => clase_(m) === 'gasto'));
+    const cual = { mes: 'que el mes anterior', anio: 'que el año anterior', fechas: 'que en los ' + pasaron + ' días previos' }[p.tipo] + (enCurso && p.tipo !== 'fechas' ? ' a esta altura' : '');
+    if (antes) {
+      const cambio = Math.round((total / antes - 1) * 100);
+      lista.push(Math.abs(cambio) < 3 ? { icono: 'igual', titulo: 'Gastaste casi lo mismo', texto: 'Casi lo mismo ' + cual + '.' }
+        : { icono: cambio > 0 ? 'sube' : 'baja', titulo: 'Gastaste ' + Math.abs(cambio) + '% ' + (cambio > 0 ? 'más' : 'menos'), texto: pesos_(Math.abs(total - antes)) + ' ' + (cambio > 0 ? 'más' : 'menos') + ' ' + cual + '.' });
+    }
+  }
+  const cats = gastosPorCategoria_(gastos), mayor = Object.keys(cats).filter(c => c !== 'sin').sort((a, b) => cats[b] - cats[a])[0];
+  if (mayor) lista.push({ icono: mayor, titulo: categoria_(mayor).nombre + ' es lo que más pesa', texto: 'Se lleva ' + Math.round(cats[mayor] / total * 100) + ' de cada $100 que gastas' + (cats.sin > cats[mayor] ? ', sin contar lo que falta responder.' : '.') });
+  const caro = gastos.slice().sort((a, b) => miMonto_(b) - miMonto_(a))[0];
+  lista.push({ icono: caro.categoria || 'sin', titulo: 'Tu mayor gasto: ' + pesos_(miMonto_(caro)), texto: nombre_(caro, reglas) + ', el ' + corto(dia_(caro.fecha)) + '.' });
+  const meses = porMes_(suyos);
+  if (meses.length > 2) {
+    const m = meses.slice().sort((a, b) => b.sale - a.sale)[0];
+    lista.push({ icono: 'dia', titulo: 'Promedio por mes: ' + pesos_(total / meses.length), texto: 'El mes más caro fue ' + MESES[Number(m.mes.slice(5)) - 1] + ', con ' + pesos_(m.sale) + '.' });
+  } else {
+    lista.push({ icono: 'dia', titulo: 'Promedio por día: ' + pesos_(total / pasaron), texto: 'Sobre ' + pasaron + (pasaron === 1 ? ' día.' : ' días.') });
+  }
+  const entro = suma_(suyos.filter(m => clase_(m) === 'ingreso'));
+  if (entro > total) lista.push({ icono: 'baja', titulo: 'Te quedó el ' + Math.round((1 - total / entro) * 100) + '% de lo que entró', texto: pesos_(entro - total) + ' de ' + pesos_(entro) + '.' });
+  return lista;
+}
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function gastosPorCategoria_(movs) {
+  const r = {};
+  movs.forEach(m => { if (clase_(m) === 'gasto') { const c = m.categoria || 'sin'; r[c] = redondear_((r[c] || 0) + miMonto_(m)); } });
+  return r;
+}
+function nombre_(m, reglas) {
+  const k = llave_(m);
+  const r = k && reglas[m.tipo + '|' + k];
+  if (r && r.nombre) return r.nombre;
+  if (m.nota) return m.nota;
+  if (!GENERICAS.test(normal_(m.descripcion))) return m.descripcion;
+  if (m.quien) return m.quien;
+  if (/payout|withdraw/.test(m.operacion)) return 'Transferencia a otro banco';
+  if (m.operacion === 'rendimiento') return 'Rendimiento de tu cuenta';
+  if (m.operacion === 'qr') return 'Pago con QR';
+  if (m.operacion === 'account_fund') return 'Ingreso de dinero';
+  if (DEVOLUCION.test(m.operacion)) return 'Devolución';
+  if (esTransferencia_(m)) return m.tipo === 'sale' ? 'Transferencia enviada' : 'Transferencia recibida';
+  return m.tipo === 'sale' ? 'Pago sin nombre' : 'Cobro';
+}
+
+function preguntas_(movs, reglas) {
+  const grupos = {}, parecidos = {};
+  movs.forEach(m => {
+    if (m.categoria || m.estado !== 'ok' || m.detalle === 'falta' || (m.reparto && m.reparto.devuelve)) return;
+    const k = llave_(m) || m.clave;
+    const g = grupos[k] = grupos[k] || { clave: m.clave, llave: llave_(m), grupo: grupo_(m), nombre: nombre_(m, reglas), total: 0, veces: 0, fecha: '', tipo: m.tipo };
+    g.total = redondear_(g.total + m.monto);
+    g.veces++;
+    if (g.grupo) parecidos[m.tipo + g.grupo] = (parecidos[m.tipo + g.grupo] || 0) + 1;
+    if (m.fecha > g.fecha) { g.fecha = m.fecha; g.clave = m.clave; }
+  });
+  return Object.keys(grupos).map(k => Object.assign(grupos[k], { dia: dia_(grupos[k].fecha), parecidos: grupos[k].grupo ? parecidos[grupos[k].tipo + grupos[k].grupo] : 0 })).sort((a, b) => b.total - a.total);
+}
+
+function consejos_(movs, limites, hoy, reglas) {
+  const lista = [];
+  const mes = hoy.slice(0, 7), previo = mesAnterior_(mes), dia = Number(hoy.slice(8));
+  const [a, m] = mes.split('-').map(Number);
+  const diasMes = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  const gastos = movs.filter(x => clase_(x) === 'gasto');
+  const este = gastos.filter(x => dia_(x.fecha).slice(0, 7) === mes);
+  const antes = gastos.filter(x => dia_(x.fecha).slice(0, 7) === previo);
+  const totalEste = suma_(este), porCat = gastosPorCategoria_(este);
+
+  // Límites que puso la persona.
+  limites.forEach(l => {
+    const va = porCat[l.categoria] || 0, nombre = categoria_(l.categoria).nombre;
+    if (va > l.monto) lista.push({ peso: 100, titulo: nombre + ': pasaste tu límite', texto: 'Llevas ' + pesos_(va) + ' y tu límite era ' + pesos_(l.monto) + '.' });
+    else if (va >= l.monto * 0.8) lista.push({ peso: 90, titulo: nombre + ': queda poco', texto: 'Te quedan ' + pesos_(l.monto - va) + ' hasta fin de mes.' });
+  });
+
+  // Posible cobro doble: mismo comercio y monto con menos de 10 minutos de diferencia.
+  const recientes = este.filter(x => llave_(x)).sort((x, y) => (x.fecha < y.fecha ? -1 : 1));
+  recientes.forEach((x, i) => {
+    const y = recientes.slice(i + 1).filter(z => z.monto === x.monto && llave_(z) === llave_(x) && new Date(z.fecha) - new Date(x.fecha) < 10 * 60e3)[0];
+    if (y) lista.push({ peso: 95, titulo: '¿Te cobraron dos veces?', texto: nombre_(x, reglas) + ': dos pagos de ' + pesos_(x.monto) + ' casi seguidos el ' + dia_(x.fecha).slice(8) + '/' + dia_(x.fecha).slice(5, 7) + '. Revísalo.' });
+  });
+
+  // Sale más de lo que entra.
+  const entro = suma_(movs.filter(x => clase_(x) === 'ingreso' && dia_(x.fecha).slice(0, 7) === mes));
+  if (entro > 0 && totalEste > entro) lista.push({ peso: 85, titulo: 'Gastaste más de lo que entró', texto: 'La diferencia este mes es de ' + pesos_(totalEste - entro) + '.' });
+
+  // Suscripciones: subas de precio y total.
+  const subs = este.filter(x => x.categoria === 'suscripciones');
+  subs.forEach(x => {
+    const v = antes.filter(y => y.categoria === 'suscripciones' && llave_(y) === llave_(x))[0];
+    if (v && x.monto > v.monto * 1.1) lista.push({ peso: 70, titulo: nombre_(x, reglas) + ' subió de precio', texto: 'Pasó de ' + pesos_(v.monto) + ' a ' + pesos_(x.monto) + '. ¿La sigues usando?' });
+  });
+  if (subs.length >= 2) lista.push({ peso: 50, titulo: 'Tienes ' + subs.length + ' cobros de suscripciones', texto: 'Suman ' + pesos_(suma_(subs)) + ' este mes. Cancela las que no uses.' });
+
+  // Categoría que creció frente a los mismos días del mes pasado, solo si ese mes está completo.
+  const primera = movs.filter(x => !x.calculado).map(x => dia_(x.fecha)).sort()[0] || hoy;
+  if (dia >= 5 && primera <= previo + '-04') {
+    const antesIgual = gastosPorCategoria_(antes.filter(x => Number(dia_(x.fecha).slice(8)) <= dia));
+    const minimo = suma_(antes) * 0.03;
+    Object.keys(porCat).filter(c => c !== 'sin' && antesIgual[c] && porCat[c] > antesIgual[c] * 1.25 && porCat[c] - antesIgual[c] > minimo)
+      .sort((x, y) => (porCat[y] - antesIgual[y]) - (porCat[x] - antesIgual[x])).slice(0, 2)
+      .forEach(c => lista.push({ peso: 60, titulo: categoria_(c).nombre + ': gastas más que el mes pasado', texto: pesos_(porCat[c] - antesIgual[c]) + ' más que a esta altura del mes anterior.' }));
+  }
+
+  // Muchos gastos pequeños en el mismo lugar.
+  const lugares = {};
+  este.forEach(x => { const k = llave_(x); if (k && x.categoria !== 'suscripciones') (lugares[k] = lugares[k] || []).push(x); });
+  Object.keys(lugares).map(k => lugares[k]).filter(l => l.length >= 4).sort((x, y) => suma_(y) - suma_(x)).slice(0, 1)
+    .forEach(l => lista.push({ peso: 40, titulo: l.length + ' pagos en ' + nombre_(l[0], reglas), texto: 'Suman ' + pesos_(suma_(l)) + ' este mes. Con uno menos por semana ahorras unos ' + pesos_(suma_(l) / l.length * 4) + ' al mes.' }));
+
+  // Proyección, cuando ya hay una semana de datos.
+  if (dia >= 7 && dia < diasMes - 1 && totalEste && primera <= mes + '-03') lista.push({ peso: 30, titulo: 'A este ritmo terminas en ' + pesos_(totalEste / dia * diasMes), texto: 'Es una estimación: llevas ' + pesos_(totalEste) + ' en ' + dia + ' días.' });
+  return lista.sort((x, y) => y.peso - x.peso).slice(0, 6);
+}
+
+/** Medallas del mes. "avance" va de 0 a 1. Solo premian: nunca restan ni retan. */
+function logros_(movs, p, hoy, limites) {
+  if (p.tipo !== 'mes') return [];
+  const suyos = entre_(movs, p).filter(m => m.estado === 'ok' && !m.calculado && m.detalle !== 'falta'), gastos = suyos.filter(m => clase_(m) === 'gasto');
+  if (!suyos.length) return [];
+  const hasta = hoy < p.hasta ? hoy : p.hasta, conGasto = {};
+  gastos.forEach(m => { conGasto[dia_(m.fecha)] = true; });
+  const libres = dias_(p.desde, hasta) - Object.keys(conGasto).length;
+  const listos = suyos.filter(m => m.categoria).length, faltan = suyos.length - listos;
+  const cats = gastosPorCategoria_(gastos), dentro = limites.filter(l => (cats[l.categoria] || 0) <= l.monto).length;
+  const l = [
+    { id: 'orden', titulo: 'Todo en orden', texto: faltan ? 'Te falta' + (faltan === 1 ? ' 1 respuesta' : 'n ' + faltan + ' respuestas') : 'Respondiste todo', avance: listos / suyos.length },
+    { id: 'libres', titulo: 'Días sin gastar', texto: libres + ' de 5 este mes', avance: Math.min(1, libres / 5) },
+    { id: 'limites', titulo: 'Límites a salvo', texto: limites.length ? dentro + ' de ' + limites.length + ' a salvo' : 'Pon tu primer límite', avance: limites.length ? dentro / limites.length : 0 },
+  ];
+  if (hayDatos_(movs, p.previo)) {
+    const tope = hoy < p.hasta ? masDias_(p.previo.desde, dias_(p.desde, hoy) - 1) : p.previo.hasta;
+    const antes = suma_(entre_(movs, { desde: p.previo.desde, hasta: tope < p.previo.hasta ? tope : p.previo.hasta }).filter(m => clase_(m) === 'gasto'));
+    const ahora = suma_(gastos);
+    if (antes) l.push({ id: 'menos', titulo: 'Menos que antes', texto: ahora <= antes ? 'Gastaste ' + pesos_(antes - ahora) + ' menos' : 'Te pasaste por ' + pesos_(ahora - antes), avance: Math.min(1, antes / ahora) });
+  }
+  return l;
+}
+
+// ---------------------------------------------------------------- Ingresos en dólares y ahorro
+
+/*
+ * ingresos: { [cuenta]: { sueldo, meses, meta } }
+ *   sueldo: { monto, reembolso, recibido, dia, desde, aPesos }   en dólares; "recibido" es lo que llega después de la comisión
+ *   meses:  { "2026-12": { recibido, reembolso, monto, valor, fecha, fija, manual } }   lo de cada mes queda guardado: no cambia después
+ *   meta:   { nombre, monto, moneda, inicial, desde }
+ * El sueldo de cada mes se suma como un movimiento calculado, que no se guarda con los de Mercado Pago.
+ */
+function ingresos_(cuenta) { return Object.assign({ sueldo: null, meses: {}, meta: null }, JSON.parse(Movil.leer('ingresos') || '{}')[cuenta]); }
+function guardarIngresos_(cuenta, i) {
+  const todo = JSON.parse(Movil.leer('ingresos') || '{}');
+  todo[cuenta] = i;
+  guardar_('ingresos', todo);
+}
+function diaDeCobro_(mes, dia) { const fin = finDeMes_(mes); return Math.min(dia, Number(fin.slice(8))) === Number(fin.slice(8)) ? fin : mes + '-' + ('0' + dia).slice(-2); }
+function mesesEntre_(desde, hasta) {
+  const l = [];
+  for (let m = hasta; m >= desde && l.length < 14; m = mesAnterior_(m)) l.push(m);
+  return l;
+}
+
+/** Dólar cripto en pesos, a lo que se vende. "dia" vacío = ahora. Es una consulta pública: no lleva ningún dato de la persona. */
+async function dolar_(dia) {
+  if (esEjemplo_()) return 1500;
+  for (let i = 0; i < (dia ? 4 : 1); i++) {
+    const r = await new Promise(listo => Movil.cotizar((codigo, texto) => listo({ codigo: codigo, texto: texto }), dia ? masDias_(dia, -i) : ''));
+    if (r.codigo === 0) return 0;
+    if (r.codigo === 200) {
+      let v = 0;
+      try { v = Number(JSON.parse(r.texto).compra); } catch (e) { /* respuesta rara: se prueba con el día anterior */ }
+      if (v > 1 && isFinite(v)) return v;
+    }
+  }
+  return 0;
+}
+
+/** Una vez por mes, el día de cobro, fija el valor. Antes de ese día usa el de hoy, como previsión. */
+async function actualizarDolar_(cuenta) {
+  const s = ingresos_(cuenta).sueldo, hoy = dia_(ahora_());
+  if (!s) return;
+  for (const mes of mesesEntre_(s.desde, hoy.slice(0, 7))) {
+    const r = ingresos_(cuenta).meses[mes], cobro = diaDeCobro_(mes, s.dia), llego = cobro <= hoy;
+    if (r && (r.fija || (!llego && r.fecha === hoy))) continue;
+    const valor = await dolar_(cobro < hoy ? cobro : '');
+    if (!valor) continue;
+    const i = ingresos_(cuenta);
+    // Mientras se consultaba, la persona pudo cambiarlo o quitarlo.
+    if (!i.sueldo || (i.meses[mes] && i.meses[mes].fija)) continue;
+    i.meses[mes] = { monto: i.sueldo.monto, reembolso: i.sueldo.reembolso, recibido: i.sueldo.recibido, valor: valor, fecha: llego ? cobro : hoy, fija: llego };
+    guardarIngresos_(cuenta, i);
+  }
+}
+
+function sueldos_(cuenta) {
+  const i = ingresos_(cuenta);
+  if (!i.sueldo) return [];
+  return Object.keys(i.meses).map(mes => {
+    const r = i.meses[mes], dia = r.fija && !r.manual ? r.fecha : diaDeCobro_(mes, i.sueldo.dia);
+    return {
+      cuenta: cuenta, clave: 's:' + mes, fecha: dia + 'T15:00:00.000Z', tipo: 'entra', monto: redondear_((r.recibido - r.reembolso) * r.valor), moneda: 'ARS',
+      descripcion: 'Sueldo en dólares', rubro: '', contraparte: '', operacion: 'sueldo', estado: 'ok', fuente: 'calculo', detalle: 'si', categoria: 'sueldo', origen: 'auto', nota: '', reparto: null, calculado: true,
+    };
+  });
+}
+
+/** Dinero que entra a Mercado Pago sin nombre de quién lo manda: si la persona cambia ahí sus dólares, ya está contado en el sueldo. */
+function esCambio_(m, sueldo) {
+  return !!sueldo && sueldo.aPesos && m.tipo === 'entra' && !m.quien && dia_(m.fecha).slice(0, 7) >= sueldo.desde &&
+    (/^(bank_transfer|account_fund)$/.test(m.operacion) || (esTransferencia_(m) && !m.contraparte));
+}
+
+function estadoIngresos_(cuenta, movs, delMes, hoy) {
+  const i = ingresos_(cuenta), mesHoy = hoy.slice(0, 7);
+  const meses = Object.keys(i.meses).sort().map(mes => {
+    const r = i.meses[mes];
+    return Object.assign({ mes: mes, neto: redondear_(r.recibido - r.reembolso), comision: redondear_(r.monto + r.reembolso - r.recibido), pesos: redondear_((r.recibido - r.reembolso) * r.valor), previsto: !r.fija }, r);
+  });
+  const entran = delMes.filter(m => m.estado === 'ok' && m.moneda === 'ARS' && m.tipo === 'entra');
+  // Un mes sirve para medir el ahorro si la app tiene sus datos desde el comienzo.
+  const ahorro = porMes_(movs).filter(m => hayDatos_(movs, { desde: m.mes + '-01' })).map(m => ({ mes: m.mes, entra: m.entra, sale: m.sale, quedo: redondear_(m.entra - m.sale), enCurso: m.mes === mesHoy }));
+  const valor = meses.length ? meses[meses.length - 1].valor : 0;
+  let meta = null;
+  if (i.meta) {
+    const enSuMoneda = i.meta.moneda === 'USD' ? n => redondear_(n / valor) : n => n;
+    const cerrados = ahorro.filter(a => a.mes >= i.meta.desde && !a.enCurso), va = ahorro.filter(a => a.enCurso)[0];
+    const llevas = Math.max(0, i.meta.inicial + (i.meta.moneda === 'USD' && !valor ? 0 : enSuMoneda(cerrados.reduce((s, a) => s + a.quedo, 0))));
+    const camino = va && !(i.meta.moneda === 'USD' && !valor) ? enSuMoneda(Math.max(0, va.quedo)) : 0;
+    const ultimos = ahorro.filter(a => !a.enCurso).slice(-3), ritmo = ultimos.length && !(i.meta.moneda === 'USD' && !valor) ? enSuMoneda(ultimos.reduce((s, a) => s + a.quedo, 0) / ultimos.length) : 0;
+    const falta = Math.max(0, i.meta.monto - llevas);
+    meta = Object.assign({ llevas: redondear_(llevas), camino: redondear_(camino), falta: redondear_(falta), faltanMeses: falta && ritmo > 0 ? Math.ceil(falta / ritmo) : 0 }, i.meta);
+  }
+  return {
+    sueldo: i.sueldo, meses: meses, valor: valor, ahorro: ahorro, meta: meta, anteriores: !!i.sueldo && i.sueldo.desde < mesHoy,
+    deSueldo: suma_(entran.filter(m => m.calculado)), deOtros: suma_(entran.filter(m => !m.calculado && clase_(m) === 'ingreso')),
+    cambiado: suma_(entran.filter(m => m.categoria === 'cambio')),
+  };
+}
+
+function recategorizar_(cuenta) {
+  const movs = leer_('movimientos');
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+}
+
+async function apiSueldo(d) {
+  const cuenta = cuenta_(), i = ingresos_(cuenta), hoy = dia_(ahora_()), mes = hoy.slice(0, 7);
+  if (d.quitar) {
+    i.sueldo = null;
+    i.meses = {};
+  } else {
+    const s = { monto: numero_(d.monto), reembolso: numero_(d.reembolso), recibido: numero_(d.recibido), dia: Math.round(numero_(d.dia)), aPesos: !!d.aPesos };
+    if (!(s.monto > 0)) throw new Error('Escribe tu sueldo en dólares.');
+    if (s.reembolso < 0) throw new Error('El reintegro no puede ser negativo.');
+    if (d.recibido === '') s.recibido = s.monto + s.reembolso;
+    if (!(s.recibido > s.reembolso)) throw new Error('Lo que recibes tiene que ser más que el reintegro.');
+    if (s.recibido > s.monto + s.reembolso + 0.005) throw new Error('Lo que recibes no puede ser más que tu sueldo y el reintegro juntos.');
+    if (!(s.dia >= 1 && s.dia <= 31)) throw new Error('El día de cobro va de 1 a 31.');
+    const primero = leer_('movimientos').filter(m => m.cuenta === cuenta).map(m => dia_(m.fecha).slice(0, 7)).sort()[0] || mes;
+    s.desde = d.anteriores && primero < mes ? primero : mes;
+    // Los meses ya cobrados no cambian. El de ahora sí, salvo que se haya escrito a mano.
+    Object.keys(i.meses).forEach(k => { if (k < s.desde || (k === mes && !i.meses[k].manual)) delete i.meses[k]; });
+    i.sueldo = s;
+  }
+  guardarIngresos_(cuenta, i);
+  if (!d.quitar) await actualizarDolar_(cuenta);
+  recategorizar_(cuenta);
+  return apiEstado(d.mes);
+}
+
+/** Corrige un mes: cuánto llegó de verdad y a cuánto se cambió. */
+function apiSueldoMes(d) {
+  const cuenta = cuenta_(), i = ingresos_(cuenta), recibido = numero_(d.recibido), valor = numero_(d.valor);
+  if (!i.sueldo || !/^\d{4}-\d{2}$/.test(d.cual || '')) throw new Error('No encontré ese mes.');
+  const r = i.meses[d.cual] || { monto: i.sueldo.monto, reembolso: i.sueldo.reembolso };
+  if (!(recibido > r.reembolso)) throw new Error('Lo que recibes tiene que ser más que el reintegro.');
+  if (!(valor > 1)) throw new Error('Escribe a cuánto estaba el dólar, en pesos.');
+  i.meses[d.cual] = { monto: Math.max(r.monto, redondear_(recibido - r.reembolso)), reembolso: r.reembolso, recibido: recibido, valor: valor, fecha: dia_(ahora_()), fija: true, manual: true };
+  guardarIngresos_(cuenta, i);
+  return apiEstado(d.mes);
+}
+
+function apiMeta(d) {
+  const cuenta = cuenta_(), i = ingresos_(cuenta);
+  if (d.quitar) i.meta = null;
+  else {
+    const m = { nombre: texto_(d.nombre).slice(0, 40), monto: numero_(d.monto), moneda: d.moneda === 'USD' ? 'USD' : 'ARS', inicial: Math.max(0, numero_(d.inicial)), desde: i.meta ? i.meta.desde : dia_(ahora_()).slice(0, 7) };
+    if (!m.nombre) throw new Error('Ponle un nombre a tu meta.');
+    if (!(m.monto > 0)) throw new Error('Escribe cuánto quieres juntar.');
+    i.meta = m;
+  }
+  guardarIngresos_(cuenta, i);
+  return apiEstado(d.mes);
+}
+
+// ---------------------------------------------------------------- Lo que usa la pantalla
+
+/** "mes" es cualquier período de periodo_(). */
+function apiEstado(mes) {
+  const cuenta = cuenta_(), hoy = dia_(ahora_());
+  const periodo = periodo_(mes, hoy);
+  const reglas = reglas_(cuenta);
+  const deMp = leer_('movimientos').filter(m => m.cuenta === cuenta && m.estado !== 'anulado'), movs = deMp.concat(sueldos_(cuenta));
+  const limites = leer_('limites').filter(l => l.cuenta === cuenta);
+  const personas = leer_('personas');
+  const delMes = entre_(movs, periodo);
+  return {
+    mes: periodo.id, periodo: periodo, hoy: hoy, primerDia: deMp.map(m => dia_(m.fecha)).sort()[0] || hoy,
+    meses: movs.map(m => dia_(m.fecha).slice(0, 7)).concat(hoy.slice(0, 7)).filter((x, i, l) => l.indexOf(x) === i).sort(),
+    entra: suma_(delMes.filter(m => clase_(m) === 'ingreso')),
+    sale: suma_(delMes.filter(m => clase_(m) === 'gasto')),
+    saleCuenta: redondear_(delMes.filter(m => clase_(m) === 'gasto').reduce((s, m) => s + m.monto, 0)),
+    porCategoria: gastosPorCategoria_(delMes),
+    compartido: compartido_(delMes, personas),
+    conclusiones: conclusiones_(movs, periodo, hoy, reglas),
+    acumulado: dias_(periodo.desde, periodo.hasta) <= 62 ? acumulado_(movs, periodo, hoy) : null,
+    porMes: dias_(periodo.desde, periodo.hasta) > 62 ? porMes_(delMes) : [],
+    ingresos: estadoIngresos_(cuenta, movs, delMes, hoy),
+    personas: personas.filter(p => !p.oculta).map(p => Object.assign({ parte: parte_(p) }, p)),
+    movimientos: delMes.sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).map(m => ({
+      clave: m.clave, dia: dia_(m.fecha), tipo: m.tipo, monto: m.monto, moneda: m.moneda, nombre: nombre_(m, reglas),
+      categoria: m.categoria, origen: m.origen, estado: m.estado, leyendo: m.detalle === 'falta', recordable: !!llave_(m), calculado: !!m.calculado,
+      miMonto: miMonto_(m), reparto: m.reparto || null, con: m.reparto ? (personas.filter(p => p.id === m.reparto.persona)[0] || {}).nombre || '' : '',
+    })),
+    preguntas: preguntas_(movs, reglas),
+    logros: logros_(movs, periodo, hoy, limites),
+    consejos: consejos_(movs, limites, hoy, reglas),
+    limites: limites.map(l => ({ categoria: l.categoria, monto: l.monto })),
+    categorias: CATEGORIAS,
+    ajustes: {
+      ejemplo: esEjemplo_(), inicio: esEjemplo_() && !Movil.hayClave() && prop_('VER_EJEMPLO') !== 'si', hayClave: Movil.hayClave(), permisoAvisos: Movil.permisoAvisos(), cuentaPrueba: prop_('CUENTA_PRUEBA') === 'si',
+      ultima: prop_('ULTIMA') || '', error: esEjemplo_() ? '' : prop_('ERROR') || '', avisos: prop_('AVISOS') !== 'no', tema: prop_('TEMA') || 'auto',
+    },
+  };
+}
+
+/** Guarda la categoría de un movimiento. Con recordar=true se aplica a los pasados y futuros iguales. */
+function apiCategorizar(d) {
+  if (!categoria_(d.categoria)) throw new Error('Esa categoría no existe.');
+  const cuenta = cuenta_();
+  const movs = leer_('movimientos');
+  const m = movs.filter(x => x.cuenta === cuenta && x.clave === d.clave)[0];
+  if (!m) throw new Error('No encontré ese movimiento.');
+  // "todas" responde de una vez los que no se distinguen entre sí. El nombre vale solo para este.
+  const todas = !!(d.todas && grupo_(m)), k = llave_(m) || (todas ? grupo_(m) : ''), nombre = texto_(d.nombre);
+  // Un monto escrito a mano vale solo para ese gasto.
+  const repartoFijo = /^(todo$|persona:|devuelve:)/.test(d.reparto || '');
+  if ((d.recordar || todas) && k) {
+    const llave = m.tipo + '|' + k;
+    const guardadas = leer_('reglas');
+    const previa = guardadas.filter(r => r.cuenta === cuenta && r.llave === llave)[0];
+    const resto = guardadas.filter(r => r !== previa);
+    resto.push({
+      cuenta: cuenta, llave: llave, categoria: d.categoria, nombre: todas ? '' : nombre || (previa ? previa.nombre : ''),
+      reparto: repartoFijo ? d.reparto : (previa && previa.reparto) || '',
+    });
+    guardar_('reglas', resto);
+    m.origen = '';
+    if (todas && nombre) m.nota = nombre;
+    if (repartoFijo) m.origenReparto = '';
+  } else {
+    m.categoria = d.categoria;
+    m.origen = 'manual';
+    if (nombre) m.nota = nombre;
+  }
+  if (d.reparto && !(repartoFijo && (d.recordar || todas) && k)) {
+    m.reparto = reparto_(d.reparto, leer_('personas'));
+    m.origenReparto = 'manual';
+  }
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+  return apiEstado(d.mes);
+}
+
+function apiLimite(d) {
+  if (!categoria_(d.categoria)) throw new Error('Esa categoría no existe.');
+  const cuenta = cuenta_(), monto = numero_(d.monto);
+  const l = leer_('limites').filter(x => !(x.cuenta === cuenta && x.categoria === d.categoria));
+  if (monto > 0) l.push({ cuenta: cuenta, categoria: d.categoria, monto: monto });
+  guardar_('limites', l);
+  return apiEstado(d.mes);
+}
+
+/** Comprueba la clave antes de guardarla. El móvil la guarda cifrada y no la devuelve. */
+async function apiGuardarClave(clave) {
+  clave = String(clave || '').trim().replace(/^Bearer\s+/i, '');
+  if (/^(APP_USR|TEST)-[0-9a-f]{8}-[0-9a-f]{4}-/i.test(clave)) throw new Error('Esa es la Public Key. Copia la otra: Access Token.');
+  if (!/^(APP_USR|TEST)-[\w-]{40,}$/.test(clave)) throw new Error('Eso no parece un Access Token. Empieza con APP_USR- y es largo.');
+  const r = await pedir_('/users/me', null, clave);
+  if (r.codigo === 0) throw new Error('No hay conexión. Prueba otra vez.');
+  if (r.codigo !== 200) throw new Error('Mercado Pago no aceptó esa clave. Cópiala de nuevo completa.');
+  const yo = JSON.parse(r.texto);
+  if (!await Movil.guardarClave(clave)) throw new Error('El móvil no pudo guardar la clave de forma segura.');
+  if (prop_('CUENTA') !== String(yo.id)) LECTURA.forEach(k => ponerProp_(k, null));
+  ponerProp_('CUENTA', yo.id);
+  ponerProp_('CUENTA_PRUEBA', (yo.tags || []).indexOf('test_user') >= 0 ? 'si' : 'no');
+  ponerProp_('VER_EJEMPLO', null);
+  ponerProp_('ERROR', null);
+  return apiEstado();
+}
+
+/**
+ * Suma un reporte "Todas las transacciones" que la persona bajó de Mercado Pago. No sale del móvil.
+ * Usa las mismas claves que la lectura automática: lo que ya estaba no se repite.
+ */
+function apiImportar(d) {
+  const filas = csv_(String(d.texto || ''));
+  if (!filas.length || !('SOURCE_ID' in filas[0]) || !('TRANSACTION_AMOUNT' in filas[0])) throw new Error('Ese archivo no sirve. Elige el reporte "Todas las transacciones" en formato CSV.');
+  const deNombre = /settlement-report-(\d+)-/.exec(d.nombre || '');
+  const cuenta = String(filas[0].USER_ID || (deNombre && deNombre[1]) || prop_('CUENTA') || '');
+  if (!cuenta) throw new Error('No pude saber de qué cuenta es ese reporte.');
+  const conClave = Movil.hayClave();
+  if (conClave && cuenta !== prop_('CUENTA')) throw new Error('Ese reporte es de otra cuenta de Mercado Pago.');
+  let nuevos = [];
+  filas.forEach(f => { nuevos = nuevos.concat(deReporte_(f)); });
+  if (!conClave) nuevos.forEach(n => { n.detalle = 'si'; });
+  const movs = leer_('movimientos'), antes = movs.length;
+  unir_(movs, nuevos, cuenta);
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+  if (!conClave) { ponerProp_('CUENTA', cuenta); ponerProp_('IMPORTADO', 'si'); }
+  ponerProp_('VER_EJEMPLO', null);
+  const ultimo = nuevos.map(n => dia_(n.fecha)).sort().pop();
+  return Object.assign(apiEstado(ultimo && ultimo.slice(0, 7)), { importados: movs.length - antes });
+}
+const LECTURA = ['PAGOS_HASTA', 'PAGOS_ANIO', 'REPORTE_ATRAS', 'REPORTE_HASTA', 'REPORTE_PEDIDO', 'REPORTE_CUANDO', 'ULTIMA'];
+
+function apiAjustes(d) {
+  if ('ejemplo' in d) ponerProp_('VER_EJEMPLO', d.ejemplo ? 'si' : null);
+  if ('avisos' in d) ponerProp_('AVISOS', d.avisos ? null : 'no');
+  if (/^(auto|light|dark)$/.test(d.tema || '')) ponerProp_('TEMA', d.tema);
+  if (d.borrarClave) {
+    Movil.borrarClave();
+    LECTURA.concat('CUENTA', 'IMPORTADO', 'CUENTA_PRUEBA', 'ERROR', 'VER_EJEMPLO').forEach(k => ponerProp_(k, null));
+  }
+  if (esEjemplo_()) cargarEjemplo_();
+  return apiEstado(d.mes);
+}
+
+async function apiSincronizar(mes) {
+  await sincronizar();
+  return apiEstado(mes);
+}
+
+// ---------------------------------------------------------------- Avisos en el móvil
+
+/** Se llama después de cada lectura en segundo plano. Cada cosa se avisa una sola vez y nunca de noche. */
+function avisar() {
+  if (esEjemplo_() || prop_('AVISOS') === 'no') return;
+  const local = new Date(ahora_().getTime() - 3 * 3600e3), hora = local.getUTCHours();
+  if (hora < 9 || hora >= 22) return;
+  const e = apiEstado();
+  const unaVez = (k, valor, hacer) => { if (valor && prop_(k) !== valor) { hacer(); ponerProp_(k, valor); } };
+
+  const yaVistas = (prop_('YA_PREGUNTADO') || '').split(' ');
+  const pendientes = e.preguntas.map(p => p.clave);
+  if (pendientes.some(c => yaVistas.indexOf(c) < 0)) {
+    const p = e.preguntas.filter(x => yaVistas.indexOf(x.clave) < 0)[0];
+    Movil.avisar('preguntas', e.preguntas.length === 1 ? '¿Qué fue este gasto?' : 'Tienes ' + e.preguntas.length + ' gastos por responder', p.nombre + ': ' + pesos_(p.total));
+  }
+  ponerProp_('YA_PREGUNTADO', pendientes.join(' '));
+
+  const urgente = e.consejos.filter(c => c.peso >= 90)[0];
+  unaVez('CONSEJO_AVISADO', urgente && e.mes + urgente.titulo, () => Movil.avisar('resumen', urgente.titulo, urgente.texto));
+  unaVez('ERROR_AVISADO', e.ajustes.error !== SIN_CONEXION && e.ajustes.error, () => Movil.avisar('ajustes', 'No pude leer Mercado Pago', e.ajustes.error));
+  if (!e.ajustes.error) ponerProp_('ERROR_AVISADO', null);
+  if (local.getUTCDay() === 1) unaVez('RESUMEN_AVISADO', e.hoy, () => Movil.avisar('resumen', 'Tu resumen del mes', 'Entró ' + pesos_(e.entra) + ' y salió ' + pesos_(e.sale) + '.'));
+}
+
+/** Punto de entrada de la lectura en segundo plano. */
+async function enSegundoPlano() {
+  await sincronizar();
+  avisar();
+}
+
+// ---------------------------------------------------------------- Movimientos de ejemplo (inventados)
+
+/** Tienen la misma forma que los datos de Mercado Pago, así que recorren el mismo camino que los reales. */
+function ejemplo_(hoy) {
+  const yo = 'ejemplo', pagos = [];
+  const [a, m] = hoy.split('-').map(Number);
+  let n = 1000;
+  const pago = (atras, dia, monto, desc, otro) => {
+    const f = new Date(Date.UTC(a, m - 1 - atras, dia, 15, (n * 7) % 60));
+    if (dia_(f) > hoy) return;
+    const x = Object.assign({ op: 'regular_payment', con: 'tienda-' + normal_(desc) }, otro);
+    pagos.push({
+      id: n++, status: x.status || 'approved', date_approved: (x.fecha || f).toISOString(), transaction_amount: monto, currency_id: 'ARS',
+      description: desc, operation_type: x.op, collector_id: x.entra ? yo : x.con, payer: { id: x.entra ? x.con : yo },
+      transaction_amount_refunded: x.devuelto || 0, point_of_interaction: { business_info: { branch: x.rubro || '' } },
+    });
+  };
+  [2, 1, 0].forEach(k => {
+    const sube = [1, 1.04, 1.09][2 - k];
+    const p = (dia, monto, desc, otro) => pago(k, dia, Math.round(monto * sube), desc, otro);
+    p(3, 1450000, 'Transferencia', { op: 'account_fund', entra: true, con: '501' });
+    p(2, 385000, 'Transferencia', { op: 'money_transfer', con: '601' });
+    [3, 10, 17, 24].forEach((d, i) => p(d, 48200 + i * 3900, 'Carrefour Express'));
+    [4, 9, 13, 18, 23, 26].forEach((d, i) => p(d, 7600 + i * 450, 'Cafetería La Esquina', { rubro: 'Food and beverage' }));
+    [5, 12, 19].forEach(d => p(d, 9800, 'Transferencia', { op: 'money_transfer', con: '602' }));
+    p(6, k ? 7990 : 10490, 'Netflix', { op: 'recurring_payment' });
+    p(7, 4299, 'Spotify', { op: 'recurring_payment' });
+    p(8, 36500, 'Edesur');
+    p(8, 28900, 'Personal Flow');
+    [6, 14, 21].forEach(d => p(d, 5200, 'Uber'));
+    [11, 25].forEach(d => p(d, k ? 14800 : 23900, 'PedidosYa'));
+    p(15, 23400, 'Farmacity');
+    p(16, 18700, 'Producto', { con: '603' });
+    p(20, 52000, 'Mercado Libre', { devuelto: k === 1 ? 52000 : 0 });
+    p(22, 95000, 'Money out', { op: 'payouts', con: '' });
+    p(12, 120000, 'Transferencia', { op: 'money_transfer', entra: true, con: '502' });
+  });
+  return pagos;
+}
+
+function cargarEjemplo_() {
+  const hoy = dia_(ahora_());
+  if (!ingresos_('ejemplo').sueldo && !prop_('EJEMPLO_SUELDO')) {
+    ponerProp_('EJEMPLO_SUELDO', 'si');
+    const mes = hoy.slice(0, 7), meses = {};
+    [[mesAnterior_(mesAnterior_(mes)), 1440], [mesAnterior_(mes), 1470], [mes, 1500]].forEach(x => { meses[x[0]] = { monto: 1000, reembolso: 30, recibido: 1024.85, valor: x[1], fecha: x[0] + '-01', fija: true }; });
+    guardarIngresos_('ejemplo', { sueldo: { monto: 1000, reembolso: 30, recibido: 1024.85, dia: 1, desde: mesAnterior_(mesAnterior_(mes)), aPesos: true }, meses: meses, meta: { nombre: 'Viaje al mar', monto: 1500, moneda: 'USD', inicial: 200, desde: mesAnterior_(mesAnterior_(mes)) } });
+  }
+  if (prop_('EJEMPLO_DIA') === hoy && leer_('movimientos').some(m => m.cuenta === 'ejemplo')) return;
+  const movs = leer_('movimientos').filter(m => m.cuenta !== 'ejemplo');
+  unir_(movs, ejemplo_(hoy).map(p => deApi_(p, 'ejemplo')), 'ejemplo');
+  categorizarTodo_(movs, 'ejemplo');
+  guardar_('movimientos', movs);
+  ponerProp_('EJEMPLO_DIA', hoy);
+}

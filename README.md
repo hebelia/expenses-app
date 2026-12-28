@@ -35,7 +35,7 @@
 
 Después **se actualiza desde la app**. La primera vez, Android te pide permiso.
 
-> Todavía no hay versión para iPhone.
+> La versión para iPhone está en preparación.
 
 ## Cómo conectar tu cuenta
 
@@ -63,6 +63,7 @@ Después **se actualiza desde la app**. La primera vez, Android te pide permiso.
 |---|---|
 | `app/web` | Pantallas y cálculos, en HTML y JavaScript sin dependencias |
 | `app/android` | La app de Android, en Java |
+| `app/iphone` | La versión web para iPhone. `node app/iphone/armar.js docs` la arma en `docs` |
 | `app/pruebas` | Pruebas y demo con datos inventados |
 | `instalador` | Instaladores y `version.json`, que la app consulta para actualizarse |
 

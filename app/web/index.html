@@ -356,6 +356,10 @@ const moverRonda = () => { ronda = 0; saltadas = []; elegida = reparto = ''; };
 const VISTAS = {
   inicio() {
     const paso = (i, t) => `<div class="paso">${i}<span>${t}</span></div>`;
+    if (Movil.faltaAgregar) return `<main class="inicio"><div style="text-align:center">${Dibujos.moni('saluda', 168)}</div><h1 style="padding:0;text-align:center">Ponme en tu inicio</h1><p style="text-align:center">Así me abres como una app más.</p>
+    ${paso(figura('arrow_upward', 'azul', 4), 'Toca <b>Compartir</b>, el cuadrado con una flecha. Si no lo ves, toca primero <b>•••</b>.')}${paso(figura('add_card', 'nara', 2), 'Elige <b>Agregar a inicio</b>. Si aparece <b>Abrir como app web</b>, déjalo activado.')}${paso(figura('home', 'verde', 3), 'Abre <b>Mis gastos</b> desde tu inicio y conecta tu cuenta ahí.')}
+    <p class="nota">Hazlo antes de conectar tu cuenta: lo que guardes en Safari no pasa a la app.</p>
+    <button class="plano" id="vermuestra">Probar con datos inventados</button></main>`;
     return `<main class="inicio"><div style="text-align:center">${Dibujos.moni('saluda', 168)}</div><h1 style="padding:0;text-align:center">¡Hola! Soy Moni</h1><p style="text-align:center">Conecta Mercado Pago una vez y yo ordeno tus gastos.</p>
     ${paso(figura('link', 'azul', 4), 'Abre el panel de Mercado Pago.')}${paso(figura('settings', 'nara', 2), 'Entra en tu aplicación → <b>Credenciales</b> → <b>Producción</b>.')}${paso(figura('shield', 'verde', 3), 'Copia el <b>Access Token</b> y pégalo aquí.')}
     <button class="plano" id="panel">Abrir el panel de Mercado Pago</button>${formClave}
@@ -449,12 +453,12 @@ const VISTAS = {
     const importar = '<button class="plano" id="importar">Importar un reporte</button>';
     return `<main><h1>Ajustes</h1>
     ${bloque('account_balance_wallet', a.ejemplo ? 'amar' : 'azul', 4, 'Mercado Pago', `<p><b>${estado}</b></p>
-    ${a.hayClave && !a.ejemplo ? `<p class="suave">Lee sola, más o menos cada hora. ${a.ultima ? 'Última vez: ' + esc(new Date(a.ultima).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })) : 'Todavía no leyó nada.'}</p>` : ''}
+    ${a.hayClave && !a.ejemplo ? `<p class="suave">${Movil.web ? 'Lee sola cada vez que abres la app.' : 'Lee sola, más o menos cada hora.'} ${a.ultima ? 'Última vez: ' + esc(new Date(a.ultima).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })) : 'Todavía no leyó nada.'}</p>` : ''}
     ${a.error ? `<p class="nota mal">${esc(a.error)}</p>` : ''}
     ${a.ejemplo ? '<button class="boton" id="salirmuestra" style="margin-top:16px">Conectar mi cuenta</button>' : a.hayClave ? `<button class="plano" id="leer">Leer ahora</button>${importar}
     <details><summary style="padding:12px 0">Cambiar la clave</summary>${formClave}</details>
     <button class="plano" id="borrar">Desconectar y borrar la clave</button>` : `<p class="suave">Conecta tu cuenta y no tendrás que importar más.</p>${formClave}${importar}`}`)}
-    ${a.hayClave && !a.ejemplo ? bloque('notifications', 'rojo', 1, 'Avisos', `<label class="check"><input type="checkbox" id="avisos" ${a.avisos ? 'checked' : ''}>Avisarme cuando haya gastos por responder, y un resumen los lunes</label>
+    ${a.hayClave && !a.ejemplo && !Movil.web ? bloque('notifications', 'rojo', 1, 'Avisos', `<label class="check"><input type="checkbox" id="avisos" ${a.avisos ? 'checked' : ''}>Avisarme cuando haya gastos por responder, y un resumen los lunes</label>
     ${a.avisos && !a.permisoAvisos ? '<p class="nota">Falta tu permiso para mostrar avisos.</p><button class="plano" id="permiso">Dar permiso</button>' : ''}`) : ''}
     ${bloque('palette', 'mora', 2, 'Apariencia', `<div class="tema" role="group" aria-label="Apariencia">${[['light', 'Claro', 'light_mode'], ['dark', 'Oscuro', 'dark_mode'], ['auto', 'Automático', 'contrast']].map(([id, t, i]) => `<button data-tema="${id}" aria-pressed="${a.tema === id}">${ms(i)}${t}</button>`).join('')}</div><p class="suave" style="margin:8px 4px">Automático sigue a tu móvil.</p>`)}
     ${JSON.parse(Movil.version()).activo ? bloque('system_update', 'verde', 3, 'Versión', ajustesVersion()) : ''}</main>`;
@@ -594,7 +598,7 @@ document.addEventListener('submit', async ev => {
   Movil.programar();
   Movil.pedirPermisoAvisos();
   await releer(true);
-  brindis(E.ajustes.error || 'Listo. El historial completo puede tardar 1 o 2 horas.');
+  brindis(E.ajustes.error || (Movil.web ? 'Listo. Vuelve a abrirme en 1 o 2 horas para ver todo tu historial.' : 'Listo. El historial completo puede tardar 1 o 2 horas.'));
 });
 $('hoja').addEventListener('close', () => { elegida = reparto = ''; });
 

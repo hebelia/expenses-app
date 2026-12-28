@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.mercadopago.com https://dolarapi.com https://api.argentinadatos.com; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="fuentes/fuentes.css">
+<title>Mis gastos</title>
+<meta name="theme-color" content="#f8fafd">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Mis gastos">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="icon" href="icono-192.png">
+<style>
+/* Material Design 3: azul como color principal y rojo, amarillo y verde de apoyo. */
+:root{color-scheme:light;--gris:#80868b;--bg:#f8fafd;--card:#fff;--alto:#e9eef6;--ink:#1f1f1f;--soft:#444746;--line:#dde3ea;--pri:#0b57d0;--priInk:#fff;--priBox:#d3e3fd;--priBoxInk:#041e49;--azul:#d3e3fd;--azulI:#0842a0;--rojo:#fce0dd;--rojoI:#a50e0e;--amar:#feefc3;--amarI:#7a4a00;--verde:#ceead6;--verdeI:#0d652d;--ins:#b3261e;--insI:#fff;--bri:#303030;--briI:#f2f2f2}
+:root[data-theme=dark]{color-scheme:dark;--gris:#80868b;--bg:#131314;--card:#1e1f20;--alto:#282a2c;--ink:#e3e3e3;--soft:#c4c7c5;--line:#37393b;--pri:#a8c7fa;--priInk:#062e6f;--priBox:#0842a0;--priBoxInk:#d3e3fd;--azul:#0842a0;--azulI:#d3e3fd;--rojo:#7a1c16;--rojoI:#fad2cf;--amar:#5c4300;--amarI:#fde293;--verde:#0d5328;--verdeI:#ceead6;--ins:#f2b8b5;--insI:#601410;--bri:#e3e3e3;--briI:#303030}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif;overflow-x:clip;padding-bottom:104px;-webkit-tap-highlight-color:transparent}
+.inicio{display:grid;gap:14px;padding-top:8vh}.inicio .ico{width:88px;height:88px;border-radius:28px}.inicio .ico .ms{font-size:44px;width:44px;height:44px}ol{margin:0;padding-left:22px}li{padding:3px 0}
+main{max-width:640px;margin:0 auto;padding-inline:16px}
+h1,h2,.grande,.boton,.par b{font-family:"Google Sans Flex",Roboto,sans-serif}
+h1,h2,.grande{line-height:1.15;margin:0;font-weight:500}
+h1{font-size:30px;padding-top:28px}h2{font-size:20px;margin:28px 4px 12px}
+p{margin:0}.suave{color:var(--soft);font-size:14px}
+button,input,summary{font:inherit;color:inherit}
+button,summary{cursor:pointer;min-height:48px;border:0;background:none;padding:0}
+button:not(:disabled):active{filter:brightness(.94)}
+:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+.ms{font:normal 24px/1 "Material Symbols Rounded";width:24px;height:24px;overflow:hidden;white-space:nowrap;flex:none;-webkit-font-feature-settings:"liga";font-feature-settings:"liga"}
+.mes{display:flex;align-items:center;justify-content:space-between;padding-block:10px 6px}
+.mes button{width:48px;border-radius:50%;display:grid;place-items:center}.mes button:disabled{opacity:.3}
+.mes b,.dia{font-weight:500}.mes b::first-letter,.dia::first-letter{text-transform:uppercase}.mes b,.dia{display:block}.mes #elegirperiodo{width:auto;border-radius:24px;padding:0 12px 0 18px;display:flex;align-items:center;gap:4px;background:var(--alto)}
+.total{background:var(--priBox);color:var(--priBoxInk);border-radius:28px;padding:22px 24px 24px}
+.grande{font-size:clamp(40px,12vw,56px);overflow-wrap:anywhere;letter-spacing:-.02em}
+.par{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}.par p{font-size:14px}.par b{display:block;font-size:20px;font-weight:500}
+.tarjeta{background:var(--card);border-radius:24px;padding:4px 16px}
+.aviso{display:flex;width:100%;text-align:left;align-items:center;gap:14px;background:var(--amar);color:var(--amarI);border-radius:20px;padding:14px 18px;margin-top:12px;font-weight:500}.aviso span:nth-child(2){flex:1}
+.nota{background:var(--alto);border-radius:16px;padding:12px 16px;margin-top:12px;font-size:14px}.nota.mal{background:var(--rojo);color:var(--rojoI)}
+.fila,.consejo{display:grid;grid-template-columns:40px 1fr auto;gap:0 14px;width:100%;text-align:left;padding:12px 0;align-items:center}
+.tarjeta>*+.fila,.tarjeta>*+.consejo,.tarjeta>*+details{border-top:1px solid var(--line)}
+.consejo{grid-template-columns:40px 1fr}.consejo b,.fila b{font-weight:500;overflow-wrap:anywhere}
+.ico{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;grid-row:1/span 2;align-self:center}.ico .ms{font-size:22px;width:22px;height:22px}
+.azul{background:var(--azul);color:var(--azulI)}.rojo{background:var(--rojo);color:var(--rojoI)}.amar{background:var(--amar);color:var(--amarI)}.verde{background:var(--verde);color:var(--verdeI)}
+.fila .n{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
+.barra{grid-column:2/-1;height:8px;margin-top:5px;border-radius:4px;background:var(--alto)}.barra i{display:block;height:100%;min-width:4px;background:var(--pri);border-radius:4px}
+.fila .bajo{grid-column:2/-1;font-size:14px;color:var(--soft)}
+.entra .n{color:var(--verdeI)}.tachado .n{text-decoration:line-through;color:var(--soft)}
+.dia{font-size:14px;color:var(--soft);margin:20px 4px 8px}
+input[type=text],input[type=password],input[type=search],input[type=number],input[type=date]{width:100%;height:56px;border:1px solid var(--soft);border-radius:12px;background:transparent;padding:0 16px;font-size:16px;margin-top:6px}
+input[type=search]{border:0;border-radius:28px;background:var(--alto);padding:0 22px;margin-top:16px}
+.chips{display:flex;flex-wrap:wrap;gap:0 8px;margin:14px 0}
+.chips button{display:grid;place-items:center;font-size:14px;font-weight:500}.chips span{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;display:flex;align-items:center;gap:6px}.chips .ms{border:0;background:none;padding:0;font-size:18px;width:18px;height:18px}
+.chips button[aria-pressed=true]>span{background:var(--priBox);color:var(--priBoxInk);border-color:var(--priBox)}
+.boton{background:var(--pri);color:var(--priInk);border-radius:28px;padding:0 24px;font-weight:500;min-height:56px;width:100%}.boton:disabled{background:var(--alto);color:var(--soft);cursor:default}
+.plano{width:100%;color:var(--pri);font-weight:500;border-radius:28px;margin-top:6px}
+.tema{display:grid;grid-template-columns:1fr 1fr 1.25fr;border:1px solid var(--soft);border-radius:28px;overflow:hidden}.tema button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:500}.tema button+button{border-left:1px solid var(--soft)}.tema .ms{font-size:20px;width:20px;height:20px}.tema [aria-pressed=true]{background:var(--priBox);color:var(--priBoxInk)}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grafico{padding:14px 16px}#linea{display:block;width:100%;touch-action:pan-y}#linea text{font:13px Roboto,sans-serif;fill:var(--soft)}
+#leyenda{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:14px}#leyenda i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}#leyenda b{font-weight:500}#leyenda .suave{width:100%}
+.fila.sinico{grid-template-columns:1fr auto}.sinico .barra,.sinico .bajo{grid-column:1/-1}.sinico b::first-letter{text-transform:uppercase}
+.check{display:flex;gap:14px;align-items:center;min-height:48px;margin:10px 0}.check input{width:22px;height:22px;flex:none;accent-color:var(--pri)}
+nav{position:fixed;inset:auto 0 0;background:var(--alto);display:flex;justify-content:center;z-index:2}
+nav button{flex:1;max-width:160px;height:80px;font-size:12px;font-weight:500;color:var(--soft);display:grid;justify-items:center;align-content:center;gap:4px}
+nav button>span:first-child{width:64px;height:32px;border-radius:16px;display:grid;place-items:center;position:relative}
+nav button[aria-current=page]{color:var(--ink)}nav button[aria-current=page]>span:first-child{background:var(--priBox);color:var(--priBoxInk)}
+nav i{position:absolute;top:0;left:36px;background:var(--ins);color:var(--insI);font:500 12px/17px Roboto,sans-serif;min-width:17px;border-radius:9px;padding:0 4px;text-align:center}
+dialog{border:0;border-radius:28px 28px 0 0;background:var(--bg);color:var(--ink);width:100%;max-width:640px;margin:auto auto 0;padding:26px 20px;max-height:90vh;overflow:auto}dialog::backdrop{background:#0007}
+#brindis{pointer-events:none;position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--bri);color:var(--briI);border-radius:8px;padding:14px 18px;width:max-content;max-width:92vw;z-index:3;font-size:14px}
+#carga{position:fixed;inset:0 0 auto;height:4px;z-index:4;background:var(--priBox);overflow:hidden;visibility:hidden}#carga::after{content:"";display:block;height:100%;width:40%;background:var(--pri);animation:va 1.1s infinite linear}[aria-busy=true] #carga{visibility:visible}
+@keyframes va{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media(prefers-reduced-motion:reduce){#carga::after{animation:none;width:100%}}
+@media(min-width:660px){dialog{margin:auto;border-radius:28px}}
+/* Colores vivos de cada categoría: --c es el fondo de la forma y --t lo que va encima. */
+.c-azul{--c:#4285f4;--t:#fff;--f:#e8f0fe}.c-rojo{--c:#d93025;--t:#fff;--f:#fce8e6}.c-amar{--c:#fbbc04;--t:#3c2a00;--f:#fef7e0}.c-verde{--c:#188038;--t:#fff;--f:#e6f4ea}
+.c-mora{--c:#9334e6;--t:#fff;--f:#f3e8fd}.c-nara{--c:#fa903e;--t:#3c1c00;--f:#feefe3}.c-turq{--c:#12a4af;--t:#00211f;--f:#e4f7fb}.c-rosa{--c:#d01884;--t:#fff;--f:#fde7f3}.c-lima{--c:#a8c923;--t:#232f00;--f:#f4f9d9}.c-gris{--c:#5f6368;--t:#fff;--f:#eceff1}
+[data-theme=dark] .c-azul{--c:#8ab4f8;--t:#062e6f;--f:#1c2a41}[data-theme=dark] .c-rojo{--c:#f28b82;--t:#5c0f0a;--f:#3b2220}[data-theme=dark] .c-amar{--c:#fdd663;--t:#3c2a00;--f:#383018}[data-theme=dark] .c-verde{--c:#81c995;--t:#07381a;--f:#1c3024}
+[data-theme=dark] .c-mora{--c:#c58af9;--t:#33085c;--f:#30243f}[data-theme=dark] .c-nara{--c:#fcad70;--t:#3c1c00;--f:#3a2a1c}[data-theme=dark] .c-turq{--c:#78d9ec;--t:#00363d;--f:#193136}[data-theme=dark] .c-rosa{--c:#ff8bcb;--t:#5c0039;--f:#3b2231}[data-theme=dark] .c-lima{--c:#c6dc6b;--t:#232f00;--f:#2b3118}[data-theme=dark] .c-gris{--c:#bdc1c6;--t:#202124;--f:#2c2e31}
+.ico{position:relative;color:var(--t);background:none;width:44px;height:44px}.ico .forma{position:absolute;inset:0;width:100%;height:100%;color:var(--c)}.ico .ms{position:relative;font-size:24px;width:24px;height:24px}
+.fila,.consejo{grid-template-columns:44px 1fr auto}.consejo{grid-template-columns:44px 1fr}.tarjeta{border-radius:28px}
+.fila .barra i{background:var(--c,var(--pri))}
+.hola{display:flex;align-items:center;gap:2px;padding-top:8px}.titulo{display:flex;align-items:center;justify-content:space-between;padding-top:10px}.titulo h1{padding:0;font-size:24px}.redondo.tuerca{background:var(--alto);color:var(--soft)}
+.cuenta{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:15px;margin:12px 0}.cuenta span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}.cuenta .fuerte{font-weight:500;border-top:1px solid var(--line);padding-top:8px}
+.meta .onda{display:block;width:100%;margin:10px 0 2px;color:var(--c)}.meta b.monto{font:500 26px/1.2 "Google Sans Flex",Roboto,sans-serif}.mal i{background:var(--ins)!important}.hola .moni{margin-left:-6px;flex:none}
+.globo{position:relative;flex:1;text-align:left;background:var(--card);border-radius:24px;padding:14px 16px;font-size:15px;line-height:1.35}.globo::before{content:"";position:absolute;left:-7px;top:calc(50% - 8px);width:16px;height:16px;background:inherit;transform:rotate(45deg);border-radius:0 0 0 4px}
+.globo b{display:block;font:500 18px/1.25 "Google Sans Flex",Roboto,sans-serif;margin-bottom:2px}.globo .ir{display:inline-flex;align-items:center;gap:4px;margin-top:8px;color:var(--pri);font-weight:500}.globo .ir .ms{font-size:20px;width:20px;height:20px}
+.total{position:relative;overflow:hidden;background:#0b57d0;color:#fff;border-radius:32px}[data-theme=dark] .total{background:#0842a0;color:#e8f0fe}
+.total>:not(.adorno){position:relative}.adorno{position:absolute;pointer-events:none}.adorno .forma{width:100%;height:100%;display:block}
+.total .onda{display:block;width:100%;margin:14px 0 2px;color:#fdd663}.onda path{stroke-width:6;stroke-linecap:round}
+.total .par button{text-align:left;color:inherit;font-size:14px;line-height:1.5}.total .par p,.total .par button{background:#ffffff24;border-radius:20px;padding:10px 14px}.total .par{margin-top:14px;gap:10px}
+.jugar{display:flex;align-items:center;gap:16px;width:100%;text-align:left;border-radius:28px;padding:16px 18px;margin-top:12px;background:#fbbc04;color:#3c2a00}.jugar b{display:block;font:500 19px/1.2 "Google Sans Flex",Roboto,sans-serif}.jugar>span:nth-child(2){flex:1;font-size:14px}
+.mazo{position:relative;width:52px;height:58px;flex:none}.mazo i{position:absolute;inset:4px 8px;border-radius:9px;background:#ea4335;transform:rotate(-14deg)}.mazo i+i{background:#4285f4;transform:rotate(10deg)}.mazo i+i+i{background:#fff;transform:none;display:grid;place-items:center;font:600 24px "Google Sans Flex",sans-serif;color:#0b57d0}
+.redondo{width:48px;height:48px;border-radius:50%;background:#3c2a00;color:#fdd663;display:grid;place-items:center;flex:none}
+.medallas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:var(--card);border-radius:28px;padding:16px 8px}.medallas.tres{grid-template-columns:repeat(3,1fr)}.medallas>div{display:grid;justify-items:center;align-content:start;text-align:center;gap:2px;font-size:12px;line-height:1.3;color:var(--soft)}.medallas b{font-size:13px;font-weight:500;color:var(--ink);margin-top:4px}
+.medalla{position:relative;width:64px;height:64px;display:grid;place-items:center;color:var(--soft)}.medalla svg{position:absolute;inset:0}.medalla .ms{position:relative}.medalla.lista{color:var(--t)}
+.mosaico{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pieza{background:var(--f);border-radius:28px;padding:14px;text-align:left;display:grid;gap:2px;align-content:start}.pieza .ico{width:52px;height:52px;margin-bottom:8px}.pieza .ico .ms{font-size:28px;width:28px;height:28px}
+.pieza b{font:500 20px/1.2 "Google Sans Flex",Roboto,sans-serif;overflow-wrap:anywhere}.pieza small{font-size:13px;color:var(--soft)}.pieza .barra{grid-column:auto;background:var(--card);margin-top:8px;overflow:hidden}.pieza .barra i{background:var(--c)}
+.pieza:first-child{grid-column:1/-1;grid-template-columns:auto 1fr;column-gap:16px}.pieza:first-child .ico{width:76px;height:76px;grid-row:1/span 3;margin:0}.pieza:first-child .ico .ms{font-size:40px;width:40px;height:40px}.pieza:first-child b{font-size:28px}.pieza:first-child .barra{grid-column:1/-1}
+.elegir{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.elegir button{display:grid;justify-items:center;align-content:start;gap:6px;border-radius:22px;padding:12px 4px 10px;background:var(--f);font-size:13px;font-weight:500;line-height:1.2;text-align:center;border:3px solid transparent;transition:transform .2s cubic-bezier(.3,1.8,.5,1)}.elegir .ico{width:48px;height:48px}.elegir button[aria-pressed=true]{border-color:var(--c);transform:scale(1.04)}
+.carta{position:relative;isolation:isolate;margin:26px 6px 18px;text-align:center}.carta>div{background:var(--card);border-radius:32px;padding:20px}.carta::before,.carta::after{content:"";position:absolute;inset:0;border-radius:32px;z-index:-1;background:#ea4335;transform:rotate(-3deg)}.carta::after{background:#4285f4;transform:rotate(2.5deg)}
+.carta .moni{display:block;margin:-6px auto 0}.carta .grande{margin:2px 0 4px}
+.puntos{display:flex;gap:6px;margin-top:14px}.puntos i{flex:1;height:10px;border-radius:5px;background:var(--alto)}.puntos i.si{background:#34a853}.puntos i.ya{background:#fbbc04}
+.fijo{position:sticky;bottom:92px;z-index:1}.fijo .boton:disabled{display:none}
+.fin{display:grid;justify-items:center;text-align:center;gap:12px;padding-top:9vh}
+.partes{display:flex;height:34px;border-radius:17px;overflow:hidden;gap:3px;margin-top:14px;font-size:14px;font-weight:500}.partes span{display:grid;place-items:center;min-width:44px;background:#fdd663;color:#3c2a00}.partes span+span{background:#81c995;color:#07381a}
+.inicio .paso .ico{width:44px;height:44px}.inicio .paso .ms{font-size:24px;width:24px;height:24px}.paso{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:center;background:var(--card);border-radius:24px;padding:12px 14px}
+.bloque{background:var(--card);border-radius:28px;padding:18px 18px 10px;margin-top:14px}.bloque>h2{margin:0 0 12px;display:flex;align-items:center;gap:12px}.bloque .nota{background:var(--bg)}
+.boton{font-size:17px}.boton:active,.pieza:active,.jugar:active,.globo:active{transform:scale(.97)}.boton,.pieza,.jugar,button.globo{transition:transform .25s cubic-bezier(.3,1.8,.5,1)}
+.nota.mal{border-radius:20px}nav{border-radius:28px 28px 0 0}nav button[aria-current=page]>span:first-child{background:var(--c);color:var(--t)}nav button>span:first-child{transition:background .2s}
+.confeti{position:fixed;left:50%;top:42%;z-index:9;pointer-events:none}.confeti i{position:absolute;width:10px;height:14px;animation:vuela 1.3s cubic-bezier(.1,.8,.4,1) both}
+@keyframes vuela{0%{transform:none;opacity:1}70%{opacity:1}100%{transform:translate(var(--x),calc(var(--y) + 160px)) rotate(var(--g));opacity:0}}
+@keyframes parpadea{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}.ojos{animation:parpadea 4.5s infinite;transform-box:fill-box;transform-origin:center}
+@keyframes flota{50%{transform:translateY(-4px)}}.moni{animation:flota 3s ease-in-out infinite;overflow:visible}
+@keyframes entra{from{opacity:0;transform:translateY(14px)}}main.nueva>*{animation:entra .35s cubic-bezier(.2,.9,.3,1) both}main.nueva>:nth-child(2){animation-delay:.03s}main.nueva>:nth-child(3){animation-delay:.06s}main.nueva>:nth-child(n+4){animation-delay:.09s}
+@media(prefers-reduced-motion:reduce){.moni,.ojos,main.nueva>*{animation:none}.boton,.pieza,.jugar,.globo,.elegir button{transition:none}}
+@media(max-width:350px){.elegir{grid-template-columns:1fr 1fr}.medallas{grid-template-columns:1fr 1fr}nav button{font-size:10.5px}.total .par b{font-size:17px}.tema .ms{display:none}}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(104px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+nav{padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+dialog{padding-bottom:calc(24px + env(safe-area-inset-bottom))!important}
+.fijo{bottom:calc(80px + env(safe-area-inset-bottom))!important}
+button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+</style>
+</head>
+<body>
+<div id="carga"></div>
+<div id="app"><main><h1>Mis gastos</h1><p class="suave">Cargando…</p></main></div>
+<nav id="nav" hidden></nav>
+<dialog id="hoja"></dialog>
+<div id="brindis" role="status" hidden></div>
+<script src="puente.js"></script>
+<script src="nucleo.js"></script>
+<script src="iconos.js"></script>
+<script src="dibujos.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pesos = (n, moneda) => (moneda && moneda !== 'ARS' ? moneda + ' ' : '$') + Math.round(n).toLocaleString('es-AR');
+const fecha = (d, o) => new Date(d + (d.length === 7 ? '-01' : '') + 'T12:00:00').toLocaleDateString('es-AR', o);
+const ICONOS = { resumen: ['Inicio', 'home'], gastos: ['Actividad', 'receipt_long'], compartido: ['Compartido', 'group'], ingresos: ['Ingresos', 'savings'], preguntas: ['Preguntas', 'help'] };
+const COLOR_VISTA = { resumen: 'azul', gastos: 'verde', compartido: 'mora', preguntas: 'amar', ingresos: 'turq' };
+const CONCLUSION = { sube: ['trending_up', 'rojo', 1], baja: ['trending_down', 'verde', 2], igual: ['sync_alt', 'azul', 4], dia: ['calendar_month', 'mora', 0] };
+// Icono, color y forma. Cada categoría se reconoce por el dibujo; el color ayuda.
+const DIBUJOS = {
+  super: ['shopping_cart', 'verde', 0], comida: ['restaurant', 'nara', 1], transporte: ['directions_car', 'azul', 4], casa: ['home', 'mora', 2],
+  suscripciones: ['subscriptions', 'rojo', 3], salud: ['favorite', 'rosa', 5], compras: ['shopping_bag', 'turq', 2], ocio: ['local_activity', 'amar', 1],
+  educacion: ['school', 'azul', 0], mascotas: ['pets', 'lima', 4], personas: ['group', 'rosa', 3], deudas: ['credit_card', 'gris', 0], impuestos: ['account_balance', 'mora', 4],
+  otros: ['category', 'nara', 5], sueldo: ['payments', 'verde', 3], ventas: ['storefront', 'azul', 1], rendimientos: ['trending_up', 'turq', 0],
+  devoluciones: ['undo', 'lima', 2], otros_ingresos: ['add_card', 'verde', 4], propio: ['sync_alt', 'gris', 6], cambio: ['currency_exchange', 'turq', 1], empresa: ['work', 'azul', 2], sin: ['help', 'amar', 3],
+};
+const MEDALLAS = { orden: ['check', 'c-azul'], libres: ['spa', 'c-verde'], limites: ['shield', 'c-mora'], menos: ['savings', 'c-nara'] };
+const ms = n => `<span class="ms" aria-hidden="true">${ICONOS_LETRA[n]}</span>`;
+const figura = (n, color, f) => `<span class="ico c-${color}">${Dibujos.forma(f)}${ms(n)}</span>`;
+const dibujo = id => DIBUJOS[id] || DIBUJOS.sin;
+const ico = id => figura(...dibujo(id));
+const conclusion = c => `<div class="consejo">${figura(...(CONCLUSION[c.icono] || dibujo(c.icono)))}<b>${esc(c.titulo)}</b><p class="suave">${esc(c.texto)}</p></div>`;
+const consejo = c => `<div class="consejo">${c.peso >= 80 ? figura('warning', 'rojo', 5) : figura('lightbulb', 'amar', 1)}<b>${esc(c.titulo)}</b><p class="suave">${esc(c.texto)}</p></div>`;
+const oscuroMovil = matchMedia('(prefers-color-scheme: dark)');
+function ponerTema(t) {
+  const oscuro = t === 'dark' || (t !== 'light' && oscuroMovil.matches);
+  document.documentElement.dataset.theme = oscuro ? 'dark' : 'light';
+  Movil.tema(oscuro);
+}
+oscuroMovil.addEventListener('change', () => ponerTema(E ? E.ajustes.tema : 'auto'));
+let E = null, vista = 'resumen', busca = '', ronda = 0, ultimoTotal = 0, saltadas = [], elegida = '', reparto = '', persona = null, moneda = 'ARS', ocupada = false;
+
+// Llama a las funciones de nucleo.js.
+const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta };
+const pedir = async (fn, dato) => API[fn](dato);
+async function hacer(fn, dato, mensaje) {
+  if (ocupada) return false;
+  ocupada = true;
+  document.body.setAttribute('aria-busy', 'true');
+  document.querySelectorAll('.boton').forEach(b => { b.disabled = true; });
+  try {
+    E = await pedir(fn, dato);
+    if ($('hoja').open) $('hoja').close();
+    elegida = reparto = '';
+    pintar();
+    if (mensaje) brindis(mensaje);
+    return true;
+  } catch (e) {
+    brindis(e.message || 'No se pudo. Prueba otra vez.');
+    document.querySelectorAll('.boton').forEach(b => { b.disabled = false; });
+    return false;
+  } finally {
+    ocupada = false;
+    document.body.removeAttribute('aria-busy');
+  }
+}
+let reloj;
+function brindis(t) { $('brindis').textContent = t; $('brindis').hidden = false; clearTimeout(reloj); reloj = setTimeout(() => { $('brindis').hidden = true; }, 5000); }
+const cat = id => E.categorias.find(c => c.id === id) || { nombre: 'Sin categoría' };
+const opciones = tipo => E.categorias.filter(c => (!c.solo || c.solo === tipo) && (c.id !== 'cambio' || E.ingresos.sueldo) && (c.clase === 'neutro' || c.clase === (tipo === 'sale' ? 'gasto' : 'ingreso')));
+const chips = tipo => `<div class="elegir" role="group" aria-label="Categoría">${opciones(tipo).map(c => `<button data-cat="${c.id}" class="c-${dibujo(c.id)[1]}" aria-pressed="${elegida === c.id}">${ico(c.id)}${esc(c.id === 'propio' ? 'Es plata mía' : c.nombre)}</button>`).join('')}</div>`;
+
+// ¿Cuánto paga al final? "actual" es lo que vale si no se toca nada.
+const deMov = m => !m.reparto ? 'todo' : m.reparto.monto !== undefined ? 'monto' : (m.reparto.devuelve ? 'devuelve:' : 'persona:') + m.reparto.persona;
+const porciento = n => (Math.round(n * 1000) / 10).toLocaleString('es-AR') + '%';
+function autoReparto(tipo, categoria) {
+  const p = tipo === 'sale' && E.personas.find(x => x.categorias.includes(categoria));
+  return p ? 'persona:' + p.id : 'todo';
+}
+function repartoHtml(tipo, actual, monto) {
+  const sale = tipo === 'sale';
+  if (!sale && !E.personas.length) return '';
+  const boton = (v, t) => `<button data-rep="${esc(v)}" aria-pressed="${actual === v}"><span>${esc(t)}</span></button>`;
+  return `<p style="margin-top:20px"><b>${sale ? '¿Cuánto pagas tú al final?' : '¿Te devolvieron su parte?'}</b></p>
+    <div class="chips" id="reparto" role="group" style="margin-top:6px">${boton('todo', sale ? 'Todo' : 'No')}${E.personas.map(p => boton((sale ? 'persona:' : 'devuelve:') + p.id, sale ? `Con ${p.nombre}: ${porciento(p.parte)}` : `Sí, ${p.nombre}`)).join('')}${sale && monto !== undefined ? boton('monto', 'Otro monto') : ''}</div>
+    ${sale && monto !== undefined ? `<div id="cajamonto" ${actual === 'monto' ? '' : 'hidden'}><label for="mimonto">Tu parte, en pesos</label><input type="number" id="mimonto" inputmode="decimal" min="0" value="${actual === 'monto' ? monto : ''}" style="margin-bottom:14px"></div>` : ''}
+    ${sale && !E.personas.length ? '<button class="plano" data-persona="" style="margin-top:0">Agregar a alguien con quien compartes gastos</button>' : ''}`;
+}
+const leerReparto = () => reparto === 'monto' ? 'monto:' + $('mimonto').value : reparto;
+
+const REGLAS = [['ingresos', 'Según ingresos'], ['mitades', 'Mitad y mitad'], ['fijo', 'Porcentaje fijo']];
+function cuentaPersona() {
+  const n = id => Number($(id).value) || 0, r = persona.regla;
+  const parte = r === 'mitades' ? .5 : r === 'fijo' ? ($('pfijo').value === '' ? NaN : n('pfijo') / 100) : n('pmio') > 0 && n('psuyo') > 0 ? n('pmio') / (n('pmio') + n('psuyo')) : NaN;
+  $('ping').hidden = r !== 'ingresos';
+  $('pfij').hidden = r !== 'fijo';
+  $('pres').textContent = parte >= 0 && parte <= 1 ? `De cada $1.000, tú pagas ${pesos(parte * 1000)} y ${$('pnombre').value.trim() || 'la otra persona'} ${pesos(1000 - Math.round(parte * 1000))}.` : 'Completa los datos para ver el reparto.';
+}
+function abrirPersona(id) {
+  const p = E.personas.find(x => x.id === id) || {};
+  persona = { id: p.id || '', regla: p.regla || 'ingresos', categorias: (p.categorias || []).slice() };
+  const num = (i, t, v) => `<div><label for="${i}">${t}</label><input type="number" id="${i}" inputmode="decimal" min="0" value="${v || v === 0 ? v : ''}"></div>`;
+  abrir(`<h2 style="margin-top:0">${p.id ? esc(p.nombre) : 'Nueva persona'}</h2><label for="pnombre">Nombre</label><input type="text" id="pnombre" maxlength="40" autocomplete="off" value="${esc(p.nombre)}">
+    <p style="margin-top:20px"><b>¿Cómo dividen?</b></p><div class="chips" id="preglas" style="margin-top:6px">${REGLAS.map(([v, t]) => `<button data-regla="${v}" aria-pressed="${v === persona.regla}"><span>${t}</span></button>`).join('')}</div>
+    <div id="ping" class="dos">${num('pmio', 'Tus ingresos', p.miIngreso || '')}${num('psuyo', 'Sus ingresos', p.suIngreso || '')}</div>
+    <div id="pfij">${num('pfijo', 'Tu porcentaje', p.regla === 'fijo' ? p.miPorcentaje : '')}</div>
+    <p class="nota" id="pres"></p>
+    <p style="margin-top:20px"><b>Compartir siempre</b></p><p class="suave">Estos gastos se dividen solos, desde este mes.</p>
+    <div class="chips" id="pcats" style="margin-top:6px">${E.categorias.filter(c => c.clase === 'gasto').map(c => `<button data-pcat="${c.id}" aria-pressed="${persona.categorias.includes(c.id)}"><span>${ms(DIBUJOS[c.id][0])}${esc(c.nombre)}</span></button>`).join('')}</div>
+    <button class="boton" id="pguardar">Guardar</button>${p.id ? '<button class="plano" id="pquitar">Dejar de compartir</button>' : ''}${cerrar}`);
+  cuentaPersona();
+}
+
+const dolares = n => 'USD ' + n.toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+const campo = (id, t, v, extra = '') => `<div><label for="${id}">${t}</label><input type="number" id="${id}" inputmode="decimal" step="any" min="0" value="${v || v === 0 ? v : ''}" ${extra}></div>`;
+const leerN = id => Number($(id).value) || 0;
+function abrirSueldo() {
+  const s = E.ingresos.sueldo || {};
+  abrir(`<h2 style="margin-top:0">Tu sueldo en dólares</h2>
+    ${campo('smonto', 'Sueldo por mes, en USD', s.monto)}
+    <div style="margin-top:14px">${campo('sreem', 'Reintegro de la empresa, en USD (opcional)', s.reembolso || '')}<p class="suave">Por ejemplo, suscripciones que pagas por ella. No cuenta como sueldo.</p></div>
+    <div style="margin-top:14px">${campo('sreci', 'Lo que te llega, después de la comisión', s.recibido, 'placeholder="Vacío si no te cobran"')}</div>
+    <div style="margin-top:14px">${campo('sdia', '¿Qué día cobras?', s.dia || 1, 'max="31"')}</div>
+    <p class="nota" id="sres"></p>
+    <label class="check"><input type="checkbox" id="spesos" ${s.aPesos === false ? '' : 'checked'}>Cambio esos dólares a pesos y los recibo en Mercado Pago. No los sumes dos veces.</label>
+    <label class="check"><input type="checkbox" id="santes" ${E.ingresos.sueldo && !E.ingresos.anteriores ? '' : 'checked'}>Usar este sueldo también en los meses anteriores que ve la app</label>
+    <button class="boton" id="sguardar">Guardar</button>${E.ingresos.sueldo ? '<button class="plano" id="squitar">Quitar el sueldo</button>' : ''}${cerrar}`);
+  cuentaSueldo();
+}
+function cuentaSueldo() {
+  const m = leerN('smonto'), r = leerN('sreem'), llega = $('sreci').value === '' ? m + r : leerN('sreci');
+  $('sres').textContent = !m ? 'Escribe tu sueldo para ver la cuenta.' : llega > m + r + .005 || llega <= r ? 'Revisa lo que te llega: no coincide con el sueldo y el reintegro.' : `Para ti quedan ${dolares(Math.round((llega - r) * 100) / 100)}. Comisión: ${dolares(Math.round((m + r - llega) * 100) / 100)}.`;
+}
+function abrirSueldoMes(mes) {
+  const r = E.ingresos.meses.find(x => x.mes === mes) || {}, s = E.ingresos.sueldo;
+  if (!s) return;
+  abrir(`<h2 style="margin-top:0">Sueldo de ${esc(fecha(mes, { month: 'long', year: 'numeric' }))}</h2>${campo('mreci', 'Lo que te llegó, en USD', r.recibido || s.recibido)}<div style="margin-top:14px">${campo('mvalor', 'A cuánto cambiaste cada dólar, en pesos', r.valor || '')}</div><p class="suave" style="margin:10px 0 18px">Solo cambia este mes.</p><button class="boton" id="mguardar" data-mes="${esc(mes)}">Guardar</button>${cerrar}`);
+}
+function abrirMeta() {
+  const m = E.ingresos.meta || {}, usd = E.ingresos.valor > 0;
+  moneda = m.moneda || (usd ? 'USD' : 'ARS');
+  abrir(`<h2 style="margin-top:0">Tu meta</h2><label for="tnombre">¿Para qué ahorras?</label><input type="text" id="tnombre" maxlength="40" placeholder="Ej.: Viaje al mar" autocomplete="off" value="${esc(m.nombre)}">
+    ${usd ? `<div class="chips" role="group" aria-label="Moneda" style="margin:14px 0 6px">${[['USD', 'En dólares'], ['ARS', 'En pesos']].map(([v, t]) => `<button data-moneda="${v}" aria-pressed="${v === moneda}"><span>${t}</span></button>`).join('')}</div>` : '<br>'}
+    <div class="dos">${campo('tmonto', '¿Cuánto quieres juntar?', m.monto)}${campo('tini', 'Ya tengo', m.inicial || '')}</div><p class="suave" style="margin:12px 0 18px">Al cerrar cada mes, sumo lo que te quedó.</p>
+    <button class="boton" id="tguardar">Guardar</button>${m.nombre ? '<button class="plano" id="tquitar">Quitar la meta</button>' : ''}${cerrar}`);
+}
+
+const nombrePeriodo = p => p.tipo === 'mes' ? fecha(p.id, { month: 'long', year: 'numeric' }) : p.tipo === 'anio' ? 'Año ' + p.id : [p.desde, p.hasta].map(d => Number(d.slice(8)) + ' ' + fecha(d, { month: 'short' }) + (d.slice(0, 4) === E.hoy.slice(0, 4) ? '' : ' ' + d.slice(0, 4))).join(' – ');
+// El período de al lado, o vacío si no hay datos ahí.
+function vecino(paso) {
+  const p = E.periodo, ini = E.primerDia, hoy = E.hoy;
+  if (p.tipo === 'mes') {
+    const [a, m] = p.id.split('-').map(Number), d = new Date(Date.UTC(a, m - 1 + paso, 1)).toISOString().slice(0, 7);
+    return d >= ini.slice(0, 7) && d <= hoy.slice(0, 7) ? d : '';
+  }
+  if (p.tipo === 'anio') { const a = String(Number(p.id) + paso); return a >= ini.slice(0, 4) && a <= hoy.slice(0, 4) ? a : ''; }
+  return '';
+}
+const barraPeriodo = () => `<div class="mes"><button data-periodo="${vecino(-1)}" aria-label="Anterior" ${vecino(-1) ? '' : 'disabled'}>${ms('chevron_left')}</button><button id="elegirperiodo"><b>${esc(nombrePeriodo(E.periodo))}</b>${ms('expand_more')}</button><button data-periodo="${vecino(1)}" aria-label="Siguiente" ${vecino(1) ? '' : 'disabled'}>${ms('chevron_right')}</button></div>`;
+const titulo = (t, extra = '') => `<div class="titulo"><h1>${t}</h1>${extra}</div>`;
+const engranaje = () => `<button class="redondo tuerca" data-ir="ajustes" aria-label="Ajustes">${ms('settings')}</button>`;
+function abrirPeriodo() {
+  const p = E.periodo, hoy = E.hoy, menos = n => new Date(Date.parse(hoy) - n * 864e5).toISOString().slice(0, 10);
+  const o = [[hoy.slice(0, 7), 'Este mes'], [hoy.slice(0, 4), 'Este año'], [menos(6) + '..' + hoy, 'Últimos 7 días'], [menos(29) + '..' + hoy, 'Últimos 30 días'], [menos(89) + '..' + hoy, 'Últimos 3 meses'], [menos(359) + '..' + hoy, 'Últimos 12 meses']];
+  abrir(`<h2 style="margin-top:0">¿Qué fechas quieres ver?</h2><div class="chips">${o.map(([id, t]) => `<button data-periodo="${id}" aria-pressed="${id === p.id}"><span>${t}</span></button>`).join('')}</div>
+    <p><b>O elige las fechas</b></p><div class="dos"><div><label for="desde">Desde</label><input type="date" id="desde" max="${hoy}" value="${p.desde}"></div><div><label for="hasta">Hasta</label><input type="date" id="hasta" max="${hoy}" value="${p.hasta > hoy ? hoy : p.hasta}"></div></div>
+    <button class="boton" id="verfechas" style="margin-top:18px">Ver</button>${cerrar}`);
+}
+
+// Gasto acumulado: este período en azul y el anterior en gris. Al tocar, muestra los dos valores de ese día.
+let puntos = null;
+function dibujarLinea() {
+  const svg = $('linea');
+  if (!svg) return;
+  const a = E.acumulado, W = svg.clientWidth, H = 170, abajo = 22, arriba = 12, tope = Math.max(1, ...a.actual, ...a.previo);
+  const largo = Math.max(a.largo, a.previo.length, 2), x = i => 6 + i / (largo - 1) * (W - 12), y = v => H - abajo - v / tope * (H - abajo - arriba);
+  const linea = l => l.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join('');
+  const dia = i => { const d = new Date(Date.parse(E.periodo.desde) + i * 864e5).toISOString().slice(0, 10); return E.periodo.tipo === 'mes' ? Number(d.slice(8)) : Number(d.slice(8)) + '/' + Number(d.slice(5, 7)); };
+  const n = a.actual.length - 1, marcas = [0, Math.round((largo - 1) / 2), largo - 1];
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = [0, .5, 1].map(f => `<line x1="0" x2="${W}" y1="${y(tope * f)}" y2="${y(tope * f)}" stroke="var(--line)"/>`).join('')
+    + marcas.map((i, k) => `<text x="${x(i)}" y="${H - 4}" text-anchor="${['start', 'middle', 'end'][k]}">${dia(i)}</text>`).join('')
+    + (a.previo.length ? `<path d="${linea(a.previo)}" fill="none" stroke="var(--gris)" stroke-width="2" stroke-linejoin="round"/>` : '')
+    + (n >= 0 ? `<path d="${linea(a.actual)}L${x(n)} ${y(0)}L${x(0)} ${y(0)}Z" fill="var(--pri)" opacity=".1"/><path d="${linea(a.actual)}" fill="none" stroke="var(--pri)" stroke-width="2.5" stroke-linejoin="round"/>` : '')
+    + '<g id="guia"></g>';
+  puntos = i => {
+    i = Math.max(0, Math.min(largo - 1, i));
+    const v = a.actual[i], w = a.previo[i];
+    $('guia').innerHTML = `<line x1="${x(i)}" x2="${x(i)}" y1="${arriba}" y2="${H - abajo}" stroke="var(--soft)"/>` + (w === undefined ? '' : `<circle cx="${x(i)}" cy="${y(w)}" r="5" fill="var(--gris)" stroke="var(--card)" stroke-width="2"/>`) + (v === undefined ? '' : `<circle cx="${x(i)}" cy="${y(v)}" r="5" fill="var(--pri)" stroke="var(--card)" stroke-width="2"/>`);
+    leyenda(E.periodo.tipo === 'mes' ? 'Hasta el día ' + dia(i) : 'Hasta el ' + dia(i), v, w);
+  };
+  puntos.desde = cx => puntos(Math.round((cx - svg.getBoundingClientRect().left - 6) / (W - 12) * (largo - 1)));
+  if (n >= 0) puntos(n);
+}
+function leyenda(cuando, v, w) {
+  $('leyenda').innerHTML = `<span class="suave">${cuando}</span><span><i style="background:var(--pri)"></i>${E.periodo.tipo === 'mes' ? 'Este mes' : 'Estas fechas'} <b>${v === undefined ? '–' : pesos(v)}</b></span>${E.acumulado.previo.length ? `<span><i style="background:var(--gris)"></i>Antes <b>${w === undefined ? '–' : pesos(w)}</b></span>` : ''}`;
+}
+const ancho = new ResizeObserver(() => dibujarLinea());
+
+const filaMov = m => `<button class="fila ${m.tipo === 'entra' ? 'entra' : ''} ${m.estado === 'devuelto' ? 'tachado' : ''}" ${m.calculado ? `data-sueldomes="${esc(m.clave.slice(2))}"` : `data-mov="${esc(m.clave)}"`}>${ico(m.categoria)}<b>${esc(m.nombre)}</b><span class="n">${m.tipo === 'entra' ? '+' : ''}${pesos(m.monto, m.moneda)}</span><span class="bajo">${m.estado === 'devuelto' ? 'Devuelto, no suma' : m.leyendo ? 'Buscando detalles…' : m.calculado ? 'Calculado con el dólar cripto' : esc(m.reparto && m.reparto.devuelve ? m.con + ' te devolvió su parte' : cat(m.categoria).nombre)}${m.estado === 'ok' && m.miMonto < m.monto ? ' · Tu parte ' + pesos(m.miMonto, m.moneda) : ''}</span></button>`;
+function porDias(l) {
+  const dias = [];
+  l.forEach(m => { if (!dias.length || dias[dias.length - 1][0] !== m.dia) dias.push([m.dia, []]); dias[dias.length - 1][1].push(m); });
+  const formato = E.periodo.tipo === 'mes' ? { weekday: 'long', day: 'numeric' } : { weekday: 'long', day: 'numeric', month: 'long' };
+  return dias.map(([d, x]) => `<p class="dia">${esc(fecha(d, formato))}</p><div class="tarjeta">${x.map(filaMov).join('')}</div>`).join('');
+}
+
+// Versión nueva: se ofrece en Inicio y en Ajustes.
+const errorVersion = 'No se pudo. Revisa tu conexión e inténtalo de nuevo.';
+function avisoVersion(v) {
+  if (!v.nueva) return '';
+  return `<button class="aviso" id="actualizar" ${v.estado === 'instalando' ? 'disabled' : ''}>${ms('sync_alt')}<span>${v.estado === 'instalando' ? 'Actualizando… La app se cerrará.' : 'Actualizar a la versión <span style="white-space:nowrap">' + esc(v.nueva) + '</span>'}</span>${v.estado === 'instalando' ? '' : ms('arrow_forward')}</button>${v.estado === 'error' ? `<p class="nota mal">${errorVersion}</p>` : ''}`;
+}
+function ajustesVersion() {
+  const v = JSON.parse(Movil.version());
+  if (!v.activo) return '';
+  return `${v.nueva
+    ? `${avisoVersion(v)}${v.novedades ? `<p class="suave" style="margin-top:8px">${esc(v.novedades)}</p>` : ''}${v.permiso ? '' : '<p class="nota">Android te pedirá una vez que permitas a Mis gastos instalar sus versiones.</p>'}`
+    : `<p>${esc(v.nombre)}${v.estado ? '' : ' · Al día'}</p>${v.estado === 'error' ? `<p class="nota mal">${errorVersion}</p>` : ''}<button class="plano" id="buscarversion" ${v.estado === 'buscando' ? 'disabled' : ''}>${v.estado === 'buscando' ? 'Buscando…' : 'Buscar una versión nueva'}</button>`}`;
+}
+
+const formClave = `<form id="fclave"><label for="clave">Access Token de Mercado Pago</label><input type="password" id="clave" autocomplete="off" placeholder="APP_USR-…"><button class="boton" style="margin-top:12px">Conectar</button></form>`;
+
+// Lo que dice Moni en Inicio: una sola cosa, la más útil ahora.
+function hola() {
+  const a = E.ajustes, h = new Date().getHours(), saludo = h < 6 || h >= 20 ? '¡Buenas noches!' : h < 13 ? '¡Buen día!' : '¡Buenas tardes!';
+  const di = (animo, titulo, texto, ir, boton) => {
+    const adentro = `<b>${esc(titulo)}</b>${esc(texto)}${ir ? `<br><span class="ir">${esc(boton)}${ms('arrow_forward')}</span>` : ''}`;
+    return `<div class="hola">${Dibujos.moni(animo, 104)}${ir ? `<button class="globo" data-ir="${ir}">${adentro}</button>` : `<div class="globo">${adentro}</div>`}</div>`;
+  };
+  if (a.ejemplo) return di('saluda', '¡Hola! Soy Moni', 'Estos gastos son inventados, para jugar.', 'ajustes', 'Ver los míos');
+  if (a.error) return di('uy', 'Ups', a.error, 'ajustes', 'Revisar');
+  const alerta = E.consejos.find(c => c.peso >= 85), c = E.conclusiones[0];
+  if (E.mes === E.hoy.slice(0, 7) && alerta) return di('piensa', alerta.titulo, alerta.texto);
+  if (c && c.icono === 'baja') return di('fiesta', '¡' + c.titulo + '!', c.texto);
+  if (c) return di('feliz', saludo, c.titulo + '. ' + c.texto);
+  return di('saluda', saludo, 'Todavía no hay gastos en estas fechas.');
+}
+const moverRonda = () => { ronda = 0; saltadas = []; elegida = reparto = ''; };
+
+const VISTAS = {
+  inicio() {
+    const paso = (i, t) => `<div class="paso">${i}<span>${t}</span></div>`;
+    if (Movil.faltaAgregar) return `<main class="inicio"><div style="text-align:center">${Dibujos.moni('saluda', 168)}</div><h1 style="padding:0;text-align:center">Ponme en tu inicio</h1><p style="text-align:center">Así me abres como una app más.</p>
+    ${paso(figura('arrow_upward', 'azul', 4), 'Toca <b>Compartir</b>, el cuadrado con una flecha. Si no lo ves, toca primero <b>•••</b>.')}${paso(figura('add_card', 'nara', 2), 'Elige <b>Agregar a inicio</b>. Si aparece <b>Abrir como app web</b>, déjalo activado.')}${paso(figura('home', 'verde', 3), 'Abre <b>Mis gastos</b> desde tu inicio y conecta tu cuenta ahí.')}
+    <p class="nota">Hazlo antes de conectar tu cuenta: lo que guardes en Safari no pasa a la app.</p>
+    <button class="plano" id="vermuestra">Probar con datos inventados</button></main>`;
+    return `<main class="inicio"><div style="text-align:center">${Dibujos.moni('saluda', 168)}</div><h1 style="padding:0;text-align:center">¡Hola! Soy Moni</h1><p style="text-align:center">Conecta Mercado Pago una vez y yo ordeno tus gastos.</p>
+    ${paso(figura('link', 'azul', 4), 'Abre el panel de Mercado Pago.')}${paso(figura('settings', 'nara', 2), 'Entra en tu aplicación → <b>Credenciales</b> → <b>Producción</b>.')}${paso(figura('shield', 'verde', 3), 'Copia el <b>Access Token</b> y pégalo aquí.')}
+    <button class="plano" id="panel">Abrir el panel de Mercado Pago</button>${formClave}
+    <p class="nota">La clave se guarda cifrada en este móvil. La app solo consulta: no puede pagar ni transferir.</p>
+    <button class="plano" id="importar">Usar un reporte que ya bajé</button><button class="plano" id="vermuestra">Probar con datos inventados</button></main>`;
+  },
+  resumen() {
+    const cats = Object.entries(E.porCategoria).sort((a, b) => b[1] - a[1]), tope = cats.length ? cats[0][1] : 1;
+    const queda = E.entra - E.sale, actual = E.mes === E.hoy.slice(0, 7), n = E.preguntas.length;
+    const adorno = (i, estilo) => `<span class="adorno" style="${estilo}">${Dibujos.forma(i)}</span>`;
+    return `<main>
+      ${titulo('Mis gastos', engranaje())}
+      ${avisoVersion(JSON.parse(Movil.version()))}
+      ${hola()}
+      ${barraPeriodo()}
+      <section class="total">${adorno(3, 'width:150px;height:150px;right:-44px;top:-52px;color:#4285f4')}${adorno(5, 'width:64px;height:64px;right:78px;top:-24px;color:#34a853')}${adorno(1, 'width:40px;height:40px;right:-10px;top:74px;color:#ea4335')}
+      <p>Gastaste</p><p class="grande" id="cifra" data-n="${Math.round(E.sale)}">${pesos(E.sale)}</p>${E.saleCuenta - E.sale > 0.5 ? `<p style="font-size:14px">Tu parte. De tu cuenta salieron ${pesos(E.saleCuenta)}.</p>` : ''}
+      ${E.entra > 0 ? `${Dibujos.onda(E.sale / E.entra)}<p style="font-size:14px">${E.sale <= E.entra ? `Usaste ${Math.round(E.sale / E.entra * 100)} de cada $100 que entraron` : 'Gastaste más de lo que entró'}</p>` : ''}
+      <div class="par"><button data-ir="ingresos">Entró<b>${pesos(E.entra)}</b></button><p>${queda < 0 ? 'Faltó' : 'Quedó'}<b>${pesos(Math.abs(queda))}</b></p></div></section>
+    ${n ? `<button class="jugar" data-ir="preguntas"><span class="mazo" aria-hidden="true"><i></i><i></i><i>?</i></span><span><b>¿Jugamos?</b>${n === 1 ? 'Queda 1 gasto por adivinar' : `Quedan ${n} gastos por adivinar`}</span><span class="redondo">${ms('play_arrow')}</span></button>` : ''}
+    ${E.logros.length ? `<h2>Tus medallas</h2><div class="medallas ${E.logros.length === 3 ? 'tres' : ''}">${E.logros.map(l => `<div>${Dibujos.medalla(ms(MEDALLAS[l.id][0]), l.avance, MEDALLAS[l.id][1])}<b>${esc(l.titulo)}</b>${esc(l.texto)}</div>`).join('')}</div>` : ''}
+    <h2>En qué se fue</h2>
+    ${cats.length ? '<div class="mosaico">' + cats.map(([id, v]) => { const l = E.limites.find(x => x.categoria === id); return `<button class="pieza c-${dibujo(id)[1]}" ${id === 'sin' ? 'data-ir="preguntas"' : `data-limite="${esc(id)}"`}>${ico(id)}<span>${id === 'sin' ? 'Por adivinar' : esc(cat(id).nombre)}</span><b>${pesos(v)}</b><small>${l ? `${v > l.monto ? 'Pasaste' : 'Dentro de'} tu límite de ${pesos(l.monto)}` : Math.round(v / E.sale * 100) + '% del total'}</small><span class="barra"><i style="width:${v / tope * 100}%"></i></span></button>`; }).join('') + '</div><p class="suave" style="padding:12px 4px 0">Toca una categoría para ponerle un límite.</p>' : '<p class="suave">Todavía no hay gastos en estas fechas.</p>'}
+    ${E.acumulado && E.acumulado.actual.some(v => v) ? `<h2>Cómo vienes</h2><div class="tarjeta grafico"><svg id="linea" height="170" role="img" aria-label="Gasto acumulado día por día"></svg><p id="leyenda" aria-live="polite"></p></div>` : ''}
+    ${E.porMes.length ? `<h2>Mes a mes</h2><div class="tarjeta">${E.porMes.map((m, i) => `<button class="fila sinico c-${['azul', 'rojo', 'amar', 'verde'][i % 4]}" data-periodo="${m.mes}"><b>${esc(fecha(m.mes, { month: 'long' }))}</b><span class="n">${pesos(m.sale)}</span><span class="barra"><i style="width:${m.sale / Math.max(1, ...E.porMes.map(z => z.sale)) * 100}%"></i></span><span class="bajo">Entró ${pesos(m.entra)} · ${m.entra >= m.sale ? 'Quedó' : 'Faltó'} ${pesos(Math.abs(m.entra - m.sale))}</span></button>`).join('')}</div>` : ''}
+    ${E.conclusiones.length ? `<h2>Conclusiones</h2><div class="tarjeta">${E.conclusiones.map(conclusion).join('')}</div>` : ''}
+    ${actual && E.consejos.length ? `<h2>Consejos</h2><div class="tarjeta">${E.consejos.slice(0, 2).map(consejo).join('')}${E.consejos.length > 2 ? `<details><summary style="padding:12px 0;color:var(--pri);font-weight:500">Ver ${E.consejos.length - 2} más</summary>${E.consejos.slice(2).map(consejo).join('')}</details>` : ''}</div>` : ''}
+    </main>`;
+  },
+  gastos() {
+    const q = busca.toLowerCase(), l = E.movimientos.filter(m => (m.nombre + ' ' + cat(m.categoria).nombre).toLowerCase().includes(q));
+    return `<main><h1>Actividad</h1>${barraPeriodo()}
+    <input type="search" id="busca" placeholder="Buscar" aria-label="Buscar" value="${esc(busca)}" style="margin-top:4px">
+    ${porDias(l) || `<div class="fin" style="padding-top:40px">${Dibujos.moni('piensa', 120)}<p>No encontré movimientos.</p></div>`}</main>`;
+  },
+  compartido() {
+    const l = E.movimientos.filter(m => m.estado === 'ok' && m.reparto && (m.reparto.persona || m.miMonto < m.monto));
+    if (!E.personas.length && !l.length) return `<main class="fin"><div style="display:flex">${Dibujos.moni('feliz', 130)}${Dibujos.moni('saluda', 130)}</div><h1 style="padding:0">Gastos compartidos</h1><p>Agrega a tu pareja, familia o amigos y elige cómo dividen. Yo calculo cuánto pagas tú de verdad.</p><button class="boton" data-persona="">Agregar persona</button><p class="nota">Todo gasto es privado hasta que lo marques como compartido.</p></main>`;
+    return `<main><h1>Compartido</h1>${barraPeriodo()}
+    ${E.personas.map(p => { const c = E.compartido.find(x => x.id === p.id) || { total: 0, miParte: 0, suParte: 0, devolvio: 0 }; return `<section class="total" style="margin-bottom:12px;background:#7627bb;color:#fff"><span class="adorno" style="width:130px;height:130px;right:-34px;top:-44px;color:#d01884">${Dibujos.forma(2)}</span><p>Con ${esc(p.nombre)}</p><p class="grande" style="font-size:38px">${pesos(c.total)}</p>
+      <div class="partes" aria-hidden="true"><span style="flex:${p.parte}">${porciento(p.parte)}</span><span style="flex:${1 - p.parte}">${porciento(1 - p.parte)}</span></div>
+      <div class="par"><p>Tu parte<b>${pesos(c.miParte)}</b></p><p>Su parte<b>${pesos(c.suParte)}</b></p></div>${c.devolvio ? `<p style="margin-top:12px;font-size:14px">Ya te devolvió ${pesos(c.devolvio)}.</p>` : ''}
+      <button class="plano" data-persona="${esc(p.id)}" style="color:inherit;margin:8px 0 -12px;text-decoration:underline">Cambiar cómo dividimos</button></section>`; }).join('')}
+    ${porDias(l) || '<p class="suave" style="padding:12px 4px">No compartiste gastos en estas fechas. Para compartir uno, tócalo en Actividad.</p>'}
+    <button class="plano" data-persona="">Agregar persona</button><p class="nota">Aquí solo está lo que marcaste como compartido. Lo demás es privado.</p></main>`;
+  },
+  ingresos() {
+    const g = E.ingresos, s = g.sueldo, mes = E.periodo.tipo === 'mes' && g.meses.find(m => m.mes === E.mes), entran = E.movimientos.filter(m => m.tipo === 'entra');
+    const bloque = (i, color, f, t, h, clase = '') => `<section class="bloque ${clase} c-${color}"><h2>${figura(i, color, f)}${t}</h2>${h}</section>`;
+    const adorno = (i, estilo) => `<span class="adorno" style="${estilo}">${Dibujos.forma(i)}</span>`;
+    const cuenta = (...l) => `<div class="cuenta">${l.map(([a, b, f]) => `<span class="${f ? 'fuerte' : ''}">${a}</span><span class="${f ? 'fuerte' : ''}">${b}</span>`).join('')}</div>`;
+    const sueldo = !s ? `<div class="hola" style="padding:0">${Dibujos.moni('saluda', 92)}<div class="globo" style="background:var(--bg)"><b>¿Cobras en dólares?</b>Los paso a pesos una vez por mes, solo para darte una idea.</div></div><button class="boton" data-sueldo style="margin:14px 0 8px">Agregar mi sueldo</button>`
+      : mes ? `${cuenta(['Sueldo', dolares(mes.monto)], ...(mes.reembolso ? [['Reintegro, aparte', '+' + dolares(mes.reembolso)]] : []), ...(mes.comision > 0 ? [['Comisión', '−' + dolares(mes.comision)]] : []), ['Recibes', dolares(mes.recibido), 1], ...(mes.reembolso ? [['Para ti, sin el reintegro', dolares(mes.neto)]] : []), ['En pesos, aprox.', pesos(mes.pesos), 1])}
+        <p class="nota">${E.ajustes.ejemplo ? 'Valor inventado: ' : 'Dólar cripto: '}${pesos(mes.valor)}${mes.manual ? ', escrito por ti.' : `, del ${esc(fecha(mes.fecha, { day: 'numeric', month: 'long' }))}. ${mes.previsto ? 'Todavía no cobraste: cambia hasta ese día.' : 'Es una estimación y ya no cambia.'}${E.ajustes.ejemplo ? '' : ` Fuente: ${mes.previsto || mes.fecha === E.hoy ? 'DolarApi' : 'ArgentinaDatos'}.`}`}</p>
+        ${g.cambiado ? `<p class="suave" style="margin-top:12px">Llegaron ${pesos(g.cambiado)} a Mercado Pago como cambio de dólares. No los sumo otra vez.</p>${g.cambiado > mes.pesos * 1.05 ? `<p class="nota"><b>Es ${pesos(g.cambiado - mes.pesos)} más que tu sueldo.</b> Si algo vino de otro lado, tócalo en “Lo que llegó” y elige qué fue. Así sí se suma.</p>` : ''}` : ''}
+        <button class="plano" data-sueldomes="${mes.mes}">Corregir este mes</button><button class="plano" data-sueldo style="margin-top:0">Cambiar mi sueldo</button>`
+      : E.periodo.tipo !== 'mes' && g.meses.length ? `<div>${g.meses.filter(m => m.mes + '-31' >= E.periodo.desde && m.mes + '-01' <= E.periodo.hasta).map(m => `<button class="fila sinico" data-sueldomes="${m.mes}"><b>${esc(fecha(m.mes, { month: 'long', year: 'numeric' }))}</b><span class="n">${pesos(m.pesos)}</span><span class="bajo">${dolares(m.neto)} a ${pesos(m.valor)}</span></button>`).join('')}</div><button class="plano" data-sueldo>Cambiar mi sueldo</button>`
+      : `<p class="suave">${E.mes < s.desde ? 'En este mes todavía no contabas tu sueldo.' : 'Todavía no pude buscar el valor del dólar. Lo intento solo.'}</p>${E.periodo.tipo === 'mes' ? `<button class="plano" data-sueldomes="${E.mes}">Escribirlo yo</button>` : ''}<button class="plano" data-sueldo style="margin-top:0">Cambiar mi sueldo</button>`;
+    const m = g.meta, plata = n => m.moneda === 'USD' ? dolares(Math.round(n)) : pesos(n);
+    const lleno = m ? Math.min(1, m.llevas / m.monto) : 0;
+    const meta = !m ? '<p class="suave">Un viaje, un regalo, un colchón… Sigo tu avance con lo que te queda cada mes.</p><button class="boton" data-meta style="margin:14px 0 8px">Crear una meta</button>'
+      : `<p><b>${esc(m.nombre)}</b></p><b class="monto">${plata(m.llevas)}</b> <span class="suave">de ${plata(m.monto)}</span>${Dibujos.onda(lleno)}
+        <p class="suave">${lleno >= 1 ? '¡Llegaste! 🎉' : `Falta ${plata(m.falta)}.${m.faltanMeses ? ` A tu ritmo, ${m.faltanMeses === 1 ? '1 mes' : m.faltanMeses + ' meses'}.` : ''}`}${m.camino > 0 && lleno < 1 ? ` Este mes vas sumando ${plata(m.camino)}.` : ''}</p><button class="plano" data-meta>Cambiar la meta</button>`;
+    const ultimos = g.ahorro.slice(-6), tope = Math.max(1, ...ultimos.map(a => Math.abs(a.quedo)));
+    return `<main><h1>Ingresos y ahorro</h1>${barraPeriodo()}
+    <section class="total" style="background:#00696f;color:#fff">${adorno(1, 'width:140px;height:140px;right:-40px;top:-50px;color:#34a853')}${adorno(3, 'width:46px;height:46px;right:84px;top:-14px;color:#fbbc04')}<p>Entró${s ? ', aprox.' : ''}</p><p class="grande">${pesos(E.entra)}</p>
+      <div class="par"><p>Sueldo<b>${s ? pesos(g.deSueldo) : '–'}</b></p><p>Otros<b>${pesos(g.deOtros)}</b></p></div></section>
+    ${bloque('payments', 'verde', 3, 'Sueldo en dólares', sueldo)}
+    ${bloque('flag', 'nara', 2, 'Tu meta', meta, 'meta')}
+    ${ultimos.length ? bloque('savings', 'rosa', 1, 'Lo que te quedó', `${ultimos.map(a => `<div class="fila sinico"><b>${esc(fecha(a.mes, { month: 'long' }))}${a.enCurso ? ', hasta hoy' : ''}</b><span class="n">${a.quedo < 0 ? '−' : ''}${pesos(Math.abs(a.quedo))}</span><span class="barra ${a.quedo < 0 ? 'mal' : ''}"><i style="width:${Math.abs(a.quedo) / tope * 100}%"></i></span></div>`).join('')}<p class="suave" style="margin:4px 0 10px">Lo que entró menos lo que gastaste. Solo cuenta lo que ve la app.</p>`) : ''}
+    ${entran.length ? `<h2>Lo que llegó</h2>${porDias(entran)}<p class="suave" style="padding:12px 4px 0">¿Algo está mal? Tócalo y cámbialo.</p>` : ''}</main>`;
+  },
+  preguntas() {
+    const l = E.preguntas.filter(p => !saltadas.includes(p.clave)), p = l[0], total = E.preguntas.length;
+    if (!p || ronda >= RONDA) {
+      const mas = total > 0;
+      return `<main class="fin">${Dibujos.moni(ronda || !mas ? 'fiesta' : 'piensa', 190)}<h1 style="padding:0">${ronda >= RONDA ? '¡Ronda completa!' : mas ? 'Las saltaste todas' : '¡Todo en orden!'}</h1><p>${mas ? (total === 1 ? 'Queda 1 gasto por adivinar.' : `Quedan ${total} gastos por adivinar.`) : 'No queda nada por adivinar.'}</p>${mas ? '<button class="boton" id="otra">Jugar otra ronda</button>' : ''}<button class="${mas ? 'plano' : 'boton'}" data-ir="resumen">Volver a Inicio</button></main>`;
+    }
+    const largo = Math.min(RONDA, ronda + l.length);
+    return `<main class="juego"><div class="puntos" role="img" aria-label="Gasto ${ronda + 1} de ${largo}">${Array.from({ length: largo }, (_, i) => `<i class="${i < ronda ? 'si' : i === ronda ? 'ya' : ''}"></i>`).join('')}</div>
+    <section class="carta"><div>${Dibujos.moni('piensa', 84)}<h1 style="padding:0;font-size:24px">¿Qué fue esto?</h1><p class="grande">${pesos(p.total)}</p><p><b>${esc(p.nombre)}</b></p><p class="suave">${p.veces > 1 ? p.veces + ' pagos, el último el ' : ''}${esc(fecha(p.dia, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div></section>
+    ${chips(p.tipo)}
+    ${p.llave ? '<label class="check"><input type="checkbox" id="recordar" checked>Recordarlo: siempre es lo mismo</label>' : p.parecidos > 1 ? `<label class="check"><input type="checkbox" id="todas">Es igual en los ${p.parecidos} parecidos, y en los próximos</label>` : ''}
+    <div id="cajareparto">${E.personas.length ? repartoHtml(p.tipo, 'todo') : ''}</div>
+    <details><summary style="padding:12px 0;color:var(--pri);font-weight:500">Ponerle un nombre</summary><label for="nombre">Nombre</label><input type="text" id="nombre" maxlength="60" placeholder="Ej.: Verdulería de Marta" autocomplete="off" style="margin-bottom:12px"></details>
+    <div class="fijo"><button class="boton" id="responder" data-clave="${esc(p.clave)}" ${elegida ? '' : 'disabled'}>¡Listo!</button></div><button class="plano" id="saltar" data-clave="${esc(p.clave)}">No me acuerdo, saltar</button></main>`;
+  },
+  ajustes() {
+    const a = E.ajustes, estado = a.ejemplo ? 'Viendo datos inventados' : !a.hayClave ? 'Viendo tu reporte importado' : a.cuentaPrueba ? 'Conectada a una cuenta de prueba' : 'Conectada a tu cuenta real';
+    const bloque = (i, color, f, t, h) => `<section class="bloque"><h2>${figura(i, color, f)}${t}</h2>${h}</section>`;
+    const importar = '<button class="plano" id="importar">Importar un reporte</button>';
+    return `<main><h1>Ajustes</h1>
+    ${bloque('account_balance_wallet', a.ejemplo ? 'amar' : 'azul', 4, 'Mercado Pago', `<p><b>${estado}</b></p>
+    ${a.hayClave && !a.ejemplo ? `<p class="suave">${Movil.web ? 'Lee sola cada vez que abres la app.' : 'Lee sola, más o menos cada hora.'} ${a.ultima ? 'Última vez: ' + esc(new Date(a.ultima).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })) : 'Todavía no leyó nada.'}</p>` : ''}
+    ${a.error ? `<p class="nota mal">${esc(a.error)}</p>` : ''}
+    ${a.ejemplo ? '<button class="boton" id="salirmuestra" style="margin-top:16px">Conectar mi cuenta</button>' : a.hayClave ? `<button class="plano" id="leer">Leer ahora</button>${importar}
+    <details><summary style="padding:12px 0">Cambiar la clave</summary>${formClave}</details>
+    <button class="plano" id="borrar">Desconectar y borrar la clave</button>` : `<p class="suave">Conecta tu cuenta y no tendrás que importar más.</p>${formClave}${importar}`}`)}
+    ${a.hayClave && !a.ejemplo && !Movil.web ? bloque('notifications', 'rojo', 1, 'Avisos', `<label class="check"><input type="checkbox" id="avisos" ${a.avisos ? 'checked' : ''}>Avisarme cuando haya gastos por responder, y un resumen los lunes</label>
+    ${a.avisos && !a.permisoAvisos ? '<p class="nota">Falta tu permiso para mostrar avisos.</p><button class="plano" id="permiso">Dar permiso</button>' : ''}`) : ''}
+    ${bloque('palette', 'mora', 2, 'Apariencia', `<div class="tema" role="group" aria-label="Apariencia">${[['light', 'Claro', 'light_mode'], ['dark', 'Oscuro', 'dark_mode'], ['auto', 'Automático', 'contrast']].map(([id, t, i]) => `<button data-tema="${id}" aria-pressed="${a.tema === id}">${ms(i)}${t}</button>`).join('')}</div><p class="suave" style="margin:8px 4px">Automático sigue a tu móvil.</p>`)}
+    ${JSON.parse(Movil.version()).activo ? bloque('system_update', 'verde', 3, 'Versión', ajustesVersion()) : ''}</main>`;
+  },
+};
+const RONDA = 5;
+let pintada = '';
+
+function pintar() {
+  ponerTema(E.ajustes.tema);
+  const inicio = E.ajustes.inicio;
+  $('app').innerHTML = VISTAS[inicio ? 'inicio' : vista]();
+  $('nav').hidden = inicio;
+  // Las piezas entran con movimiento solo al cambiar de pantalla, no en cada toque.
+  const esta = inicio ? 'inicio' : vista;
+  if (esta !== pintada) document.querySelector('main').classList.add('nueva');
+  if ($('cifra')) contar($('cifra'), esta !== pintada);
+  pintada = esta;
+  ancho.disconnect();
+  if ($('linea')) ancho.observe($('linea'));
+  $('nav').innerHTML = Object.entries(ICONOS).map(([id, [t, d]]) => `<button data-ir="${id}" class="c-${COLOR_VISTA[id]}" ${id === vista ? 'aria-current="page"' : ''}><span>${ms(d)}${id === 'preguntas' && E.preguntas.length ? `<i>${E.preguntas.length}</i>` : ''}</span>${t}</button>`).join('');
+}
+function contar(el, desdeCero) {
+  const hasta = Number(el.dataset.n), desde = desdeCero ? 0 : ultimoTotal, t0 = performance.now();
+  ultimoTotal = hasta;
+  if (desde === hasta || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const paso = t => {
+    if (!el.isConnected) return;
+    const f = Math.min(1, (t - t0) / 600);
+    el.textContent = pesos(f === 1 ? hasta : desde + (hasta - desde) * (1 - (1 - f) ** 3));
+    if (f < 1) requestAnimationFrame(paso);
+  };
+  requestAnimationFrame(paso);
+}
+function abrir(html) { $('hoja').innerHTML = html; $('hoja').showModal(); }
+const hojaAbierta = () => $('hoja').open;
+const marcar = b => b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+const cerrar = '<button class="plano" data-cerrar>Cancelar</button>';
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (ev.target === $('hoja')) { $('hoja').close(); return; }
+  if (!b) return;
+  const d = b.dataset;
+  if (d.ir) { vista = d.ir; moverRonda(); pintar(); scrollTo(0, 0); }
+  else if (d.periodo) hacer('apiEstado', d.periodo).then(() => { if (vista === 'resumen') scrollTo(0, 0); });
+  else if (b.id === 'elegirperiodo') abrirPeriodo();
+  else if (b.id === 'verfechas') {
+    const a = $('desde').value, z = $('hasta').value;
+    if (!a || !z || a > z) brindis('Revisa las fechas: la primera va antes que la segunda.');
+    else hacer('apiEstado', a + '..' + z);
+  }
+  else if (d.tema) hacer('apiAjustes', { tema: d.tema, mes: E.mes });
+  else if (d.cat) {
+    elegida = d.cat;
+    marcar(b);
+    const listo = $('responder') || $('guardar');
+    if (listo) listo.disabled = false;
+    // En una pregunta, muestra el reparto que se aplicaría solo con esa categoría.
+    if ($('cajareparto') && E.personas.length && !reparto) $('cajareparto').innerHTML = repartoHtml(E.preguntas.find(p => p.clave === $('responder').dataset.clave).tipo, autoReparto('sale', elegida));
+  }
+  else if (d.rep) {
+    reparto = d.rep;
+    marcar(b);
+    if ($('cajamonto')) { $('cajamonto').hidden = reparto !== 'monto'; if (reparto === 'monto') $('mimonto').focus(); }
+  }
+  else if ('persona' in d) { if (hojaAbierta()) $('hoja').close(); abrirPersona(d.persona); }
+  else if ('sueldo' in d) abrirSueldo();
+  else if (d.sueldomes) abrirSueldoMes(d.sueldomes);
+  else if ('meta' in d) abrirMeta();
+  else if (d.moneda) { moneda = d.moneda; marcar(b); }
+  else if (b.id === 'sguardar') hacer('apiSueldo', { monto: $('smonto').value, reembolso: $('sreem').value, recibido: $('sreci').value, dia: $('sdia').value, aPesos: $('spesos').checked, anteriores: $('santes').checked, mes: E.mes }).then(bien => { if (bien) brindis(E.ingresos.meses.length ? 'Guardado' : 'Guardado. Todavía no pude buscar el valor del dólar.'); });
+  else if (b.id === 'squitar') hacer('apiSueldo', { quitar: true, mes: E.mes }, 'Listo');
+  else if (b.id === 'mguardar') hacer('apiSueldoMes', { cual: d.mes, recibido: $('mreci').value, valor: $('mvalor').value, mes: E.mes }, 'Guardado');
+  else if (b.id === 'tguardar') hacer('apiMeta', { nombre: $('tnombre').value, monto: $('tmonto').value, inicial: $('tini').value, moneda, mes: E.mes }, 'Guardado');
+  else if (b.id === 'tquitar') hacer('apiMeta', { quitar: true, mes: E.mes }, 'Listo');
+  else if (d.regla) { persona.regla = d.regla; marcar(b); cuentaPersona(); }
+  else if (d.pcat) {
+    const i = persona.categorias.indexOf(d.pcat);
+    if (i < 0) persona.categorias.push(d.pcat); else persona.categorias.splice(i, 1);
+    b.setAttribute('aria-pressed', i < 0);
+  }
+  else if (b.id === 'pguardar') hacer('apiPersona', { ...persona, nombre: $('pnombre').value, miIngreso: $('pmio').value, suIngreso: $('psuyo').value, miPorcentaje: $('pfijo').value, mes: E.mes }, 'Guardado');
+  else if (b.id === 'pquitar') hacer('apiPersona', { id: persona.id, quitar: true, mes: E.mes }, 'Lo ya dividido no cambia');
+  else if ((b.id === 'responder' || b.id === 'guardar') && reparto === 'monto' && $('mimonto').value === '') brindis('Escribe cuánto pagas tú.');
+  else if (b.id === 'responder' || b.id === 'guardar') hacer('apiCategorizar', { clave: d.clave, categoria: elegida, nombre: $('nombre').value, reparto: leerReparto(), recordar: !!($('recordar') && $('recordar').checked), todas: !!($('todas') && $('todas').checked), mes: E.mes }, b.id === 'guardar' ? 'Guardado' : '').then(bien => {
+    if (!bien || b.id === 'guardar') return;
+    ronda++;
+    pintar();
+    scrollTo(0, 0);
+    Dibujos.confeti();
+  });
+  else if (b.id === 'saltar') { saltadas.push(d.clave); elegida = reparto = ''; pintar(); scrollTo(0, 0); }
+  else if (b.id === 'otra') { moverRonda(); pintar(); scrollTo(0, 0); }
+  else if (b.id === 'importar') Movil.elegirArchivo();
+  else if (d.mov) {
+    const m = E.movimientos.find(x => x.clave === d.mov);
+    elegida = m.categoria;
+    reparto = '';
+    abrir(`<h2 style="margin-top:0">${esc(m.nombre)}</h2><p class="suave">${pesos(m.monto, m.moneda)} · ${esc(fecha(m.dia, { day: 'numeric', month: 'long' }))}</p>${repartoHtml(m.tipo, deMov(m), m.reparto && m.reparto.monto !== undefined ? m.reparto.monto : '')}<p style="margin-top:8px"><b>Categoría</b></p>${chips(m.tipo)}<label for="nombre">Cambiar nombre (opcional)</label><input type="text" id="nombre" maxlength="60" autocomplete="off">${m.recordable ? '<label class="check"><input type="checkbox" id="recordar">Aplicar a todos los pagos iguales, pasados y futuros</label>' : '<br><br>'}<button class="boton" id="guardar" data-clave="${esc(m.clave)}" ${elegida ? '' : 'disabled'}>Guardar</button>${cerrar}`);
+  }
+  else if (d.limite) {
+    const l = E.limites.find(x => x.categoria === d.limite);
+    abrir(`<h2 style="margin-top:0">${esc(cat(d.limite).nombre)}</h2><label for="monto">Límite por mes, en pesos</label><input type="number" id="monto" inputmode="numeric" min="0" value="${l ? l.monto : ''}"><p class="suave" style="margin:8px 0 16px">Te aviso al llegar al 80%. Déjalo vacío para quitarlo.</p><button class="boton" id="limite" data-c="${esc(d.limite)}">Guardar</button>${cerrar}`);
+  }
+  else if (b.id === 'limite') hacer('apiLimite', { categoria: d.c, monto: $('monto').value, mes: E.mes }, 'Guardado');
+  else if ('cerrar' in d) $('hoja').close();
+  else if (b.id === 'leer') { brindis('Leyendo Mercado Pago…'); hacer('apiSincronizar', E.mes, 'Listo'); }
+  else if (b.id === 'panel') Movil.abrir('https://www.mercadopago.com.ar/developers/panel/app');
+  else if (b.id === 'vermuestra') { vista = 'resumen'; hacer('apiAjustes', { ejemplo: true }).then(() => scrollTo(0, 0)); }
+  else if (b.id === 'salirmuestra') hacer('apiAjustes', { ejemplo: false });
+  else if (b.id === 'actualizar') Movil.actualizar();
+  else if (b.id === 'buscarversion') Movil.buscarVersion();
+  else if (b.id === 'permiso') Movil.pedirPermisoAvisos();
+  else if (b.id === 'borrar') abrir(`<h2 style="margin-top:0">¿Desconectar Mercado Pago?</h2><p style="margin-bottom:16px">Se borra la clave. Tus movimientos quedan guardados en este móvil.</p><button class="boton" id="borrarsi">Sí, desconectar</button>${cerrar}`);
+  else if (b.id === 'borrarsi') hacer('apiAjustes', { borrarClave: true }, 'Desconectada');
+});
+['pointerdown', 'pointermove'].forEach(t => document.addEventListener(t, ev => { if (puntos && ev.target.closest && ev.target.closest('#linea')) puntos.desde(ev.clientX); }));
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'avisos') hacer('apiAjustes', { avisos: ev.target.checked, mes: E.mes }, 'Guardado');
+});
+document.addEventListener('input', ev => {
+  if (/^p(nombre|mio|suyo|fijo)$/.test(ev.target.id)) cuentaPersona();
+  if (/^s(monto|reem|reci)$/.test(ev.target.id)) cuentaSueldo();
+  if (ev.target.id !== 'busca') return;
+  busca = ev.target.value;
+  const p = ev.target.selectionStart;
+  pintar();
+  $('busca').focus();
+  $('busca').setSelectionRange(p, p);
+});
+document.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  if (ev.target.id !== 'fclave') return;
+  const clave = $('clave').value;
+  if (!await hacer('apiGuardarClave', clave, 'Conectada. Leyendo tus movimientos…')) return;
+  Movil.programar();
+  Movil.pedirPermisoAvisos();
+  await releer(true);
+  brindis(E.ajustes.error || (Movil.web ? 'Listo. Vuelve a abrirme en 1 o 2 horas para ver todo tu historial.' : 'Listo. El historial completo puede tardar 1 o 2 horas.'));
+});
+$('hoja').addEventListener('close', () => { elegida = reparto = ''; });
+
+// Lee en silencio y solo repinta si la persona no está en medio de algo.
+async function releer(forzar) {
+  document.body.setAttribute('aria-busy', 'true');
+  try {
+    const e = await apiSincronizar(E.mes);
+    const escribiendo = $('hoja').open || elegida || /^(INPUT)$/.test(document.activeElement.tagName);
+    if (forzar || (!escribiendo && !ocupada && e.mes === E.mes)) { E = e; pintar(); }
+  } catch (e) {
+    brindis(e.message);
+  } finally {
+    if (!ocupada) document.body.removeAttribute('aria-busy');
+  }
+}
+
+// Lo que llama el móvil.
+window.app = {
+  alVolver() { if (E && !E.ajustes.ejemplo && Date.now() - new Date(E.ajustes.ultima || 0) > 5 * 60e3) releer(); },
+  permisoCambio() {
+    if (!E || E.ajustes.permisoAvisos === Movil.permisoAvisos()) return;
+    E = apiEstado(E.mes);
+    pintar();
+  },
+  // El móvil entrega el archivo que eligió la persona. Texto vacío: no se pudo leer.
+  async archivo(nombre, texto) {
+    if (!texto) { brindis('No pude leer ese archivo.'); return; }
+    if (!await hacer('apiImportar', { nombre, texto })) return;
+    vista = 'resumen';
+    moverRonda();
+    pintar();
+    scrollTo(0, 0);
+    if (E.importados) Dibujos.confeti();
+    brindis(E.importados ? `¡Listo! Sumé ${E.importados} movimientos.` : 'Ese reporte ya estaba. No repetí nada.');
+  },
+  versionCambio() {
+    const escribiendo = $('hoja').open || /^(INPUT)$/.test(document.activeElement.tagName);
+    if (E && !E.ajustes.inicio && !ocupada && !escribiendo && (vista === 'resumen' || vista === 'ajustes')) pintar();
+  },
+  // La lectura automática tocó mientras la app seguía abierta detrás de otra.
+  lecturaAutomatica() { releer().then(avisar).catch(() => {}).finally(() => Movil.terminar()); },
+  ir(v) { if (E && VISTAS[v] && !$('hoja').open) { vista = v; moverRonda(); pintar(); } },
+  // Devuelve true si quedó algo por cerrar dentro de la app.
+  atras() {
+    if ($('hoja').open) { $('hoja').close(); return true; }
+    if (E && !E.ajustes.inicio && vista !== 'resumen') { this.ir('resumen'); return true; }
+    return false;
+  },
+};
+
+try {
+  E = apiEstado();
+  if (E.ajustes.ejemplo && !E.ajustes.inicio) { cargarEjemplo_(); E = apiEstado(); }
+  if (VISTAS[location.hash.slice(1)]) vista = location.hash.slice(1);
+  pintar();
+  window.app.alVolver();
+} catch (e) {
+  $('app').innerHTML = `<main><h1>No se pudo abrir</h1><p class="nota mal">${esc(e.message)}</p></main>`;
+}
+}
+</script>
+</body>
+</html>

@@ -999,7 +999,7 @@ async function apiGuardarClave(clave) {
   if (r.codigo === 0) throw new Error('No hay conexión. Prueba otra vez.');
   if (r.codigo !== 200) throw new Error('Mercado Pago no aceptó esa clave. Cópiala de nuevo completa.');
   const yo = JSON.parse(r.texto);
-  if (!Movil.guardarClave(clave)) throw new Error('El móvil no pudo guardar la clave de forma segura.');
+  if (!await Movil.guardarClave(clave)) throw new Error('El móvil no pudo guardar la clave de forma segura.');
   if (prop_('CUENTA') !== String(yo.id)) LECTURA.forEach(k => ponerProp_(k, null));
   ponerProp_('CUENTA', yo.id);
   ponerProp_('CUENTA_PRUEBA', (yo.tags || []).indexOf('test_user') >= 0 ? 'si' : 'no');
