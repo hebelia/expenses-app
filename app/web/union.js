@@ -103,7 +103,7 @@ function empezar_(u) {
   ponerProp_('SEPARADA', null);
   guardarUnion_(u);
 }
-function exigirCuenta_() { if (esEjemplo_()) throw new Error('Primero conecta tu cuenta en Ajustes.'); }
+function exigirCuenta_() { if (esEjemplo_()) throw new Error('Primero sal de los datos inventados, en Ajustes.'); }
 
 /** Crea la base común si hace falta y devuelve una invitación nueva, que sirve una vez y vence en 24 horas. */
 async function apiInvitar(d) {

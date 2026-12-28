@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -471,4 +471,41 @@ test('una transferencia desde un banco se reconoce igual por la consulta que por
   const a = app(mpFalso({ busqueda: [pago(11, { transaction_amount: 100000, collector_id: 777, payer: { id: 5 }, operation_type: 'money_transfer', payment_type_id: 'bank_transfer', description: 'Bank Transfer' })] }));
   await a.apiGuardarClave(TOKEN); await a.sincronizar();
   assert.equal((await a.apiSueldo({ ...SUELDO, mes: '2026-12' })).ingresos.cambiado, 100000);
+});
+
+test('sin Mercado Pago se carga a mano, se corrige y se borra', () => {
+  const a = app();
+  assert.throws(() => a.apiMano({ monto: 5, dia: '2026-12-20', categoria: 'super' }), /inventados/);
+  a.apiAjustes({ sinMp: true });
+  assert.equal(a.apiEstado().ajustes.inicio, false);
+  assert.throws(() => a.apiMano({ monto: '', dia: '2026-12-20', categoria: 'super' }), /monto/);
+  assert.throws(() => a.apiMano({ monto: 5, dia: '2026-12-28', categoria: 'super' }), /fecha/);
+  assert.throws(() => a.apiMano({ monto: 5, dia: '2026-12-20', categoria: '' }), /categor/);
+  let e = a.apiMano({ monto: '1500,50', dia: '2026-12-20', nombre: 'Feria', categoria: 'super', medio: 'efectivo' });
+  e = a.apiMano({ tipo: 'entra', monto: 9000, dia: '2026-12-01', categoria: 'sueldo' });
+  assert.deepEqual([e.sale, e.entra, e.preguntas.length], [1500.5, 9000, 0]);
+  const clave = e.movimientos.find(m => m.nombre === 'Feria').clave;
+  e = a.apiMano({ clave, monto: 2000, dia: '2026-12-21', nombre: 'Feria', categoria: 'super', medio: 'efectivo' });
+  assert.equal(e.sale, 2000);
+  assert.equal(a.apiManoBorrar({ clave }).sale, 0);
+});
+
+test('al vincular Mercado Pago no se pierde ni se repite nada', async () => {
+  const a = app(mpFalso({ busqueda: [pago(1, { transaction_amount: 5000 }), pago(2, { transaction_amount: 700 }), pago(3, { transaction_amount: 700 })] }));
+  a.apiAjustes({ sinMp: true });
+  a.apiMano({ monto: 5000, dia: '2026-12-18', nombre: 'Compra grande', categoria: 'casa', medio: 'otro' });
+  a.apiMano({ monto: 700, dia: '2026-12-20', nombre: 'Pan', categoria: 'super', medio: 'efectivo' });
+  a.apiMano({ monto: 700, dia: '2026-12-20', nombre: 'Leche', categoria: 'super', medio: 'otro' });
+  a.apiMano({ monto: 5000, dia: '2026-12-10', nombre: 'Otra vez', categoria: 'casa', medio: 'otro' });
+  a.apiLimite({ categoria: 'casa', monto: 50000 });
+  await a.apiGuardarClave(TOKEN); await a.sincronizar(); await a.sincronizar();
+  let e = a.apiEstado();
+  assert.equal(e.sale, 5000 + 700 + 700 + 700 + 5000); // MP: 5000, 700, 700. A mano quedan Pan (efectivo) y Otra vez (lejos en fecha).
+  assert.equal(e.limites.length, 1);
+  const unido = e.movimientos.find(m => m.nombre === 'Compra grande');
+  assert.deepEqual([unido.unido, unido.aMano, unido.categoria], [true, false, 'casa']);
+  e = a.apiDistintos({ clave: unido.clave });
+  await a.sincronizar();
+  assert.equal(a.apiEstado().sale, e.sale);
+  assert.equal(e.sale, 12100 + 5000);
 });

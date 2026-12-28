@@ -57,6 +57,7 @@ input[type=search]{border:0;border-radius:28px;background:var(--alto);padding:0 
 .fila.sinico{grid-template-columns:1fr auto}.sinico .barra,.sinico .bajo{grid-column:1/-1}.sinico b::first-letter{text-transform:uppercase}
 .check{display:flex;gap:14px;align-items:center;min-height:48px;margin:10px 0}.check input{width:22px;height:22px;flex:none;accent-color:var(--pri)}
 nav{position:fixed;inset:auto 0 0;background:var(--alto);display:flex;justify-content:center;z-index:2}
+#mas{position:fixed;right:max(16px,calc(50% - 304px));bottom:96px;width:60px;height:60px;border-radius:20px;background:var(--pri);color:var(--priInk);display:grid;place-items:center;z-index:1;box-shadow:0 3px 10px #0004}#mas .ms{font-size:28px;width:28px;height:28px}#mas:not([hidden])~#app main{padding-bottom:72px}
 nav button{flex:1;max-width:160px;height:80px;font-size:12px;font-weight:500;color:var(--soft);display:grid;justify-items:center;align-content:center;gap:4px}
 nav button>span:first-child{width:64px;height:32px;border-radius:16px;display:grid;place-items:center;position:relative}
 nav button[aria-current=page]{color:var(--ink)}nav button[aria-current=page]>span:first-child{background:var(--priBox);color:var(--priBoxInk)}
@@ -114,6 +115,7 @@ dialog{border:0;border-radius:28px 28px 0 0;background:var(--bg);color:var(--ink
 </head>
 <body>
 <div id="carga"></div>
+<button id="mas" aria-label="Cargar a mano" hidden></button>
 <div id="app"><main><h1>Mis gastos</h1><p class="suave">Cargando…</p></main></div>
 <nav id="nav" hidden></nav>
 <dialog id="hoja"></dialog>
@@ -157,7 +159,7 @@ oscuroMovil.addEventListener('change', () => ponerTema(E ? E.ajustes.tema : 'aut
 let E = null, vista = 'resumen', busca = '', ronda = 0, ultimoTotal = 0, saltadas = [], elegida = '', reparto = '', persona = null, moneda = 'ARS', ocupada = false;
 
 // Llama a las funciones de nucleo.js.
-const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiInvitar, apiUnirse, apiSeparar };
+const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiInvitar, apiUnirse, apiSeparar, apiMano, apiManoBorrar, apiDistintos };
 const pedir = async (fn, dato) => API[fn](dato);
 async function hacer(fn, dato, mensaje) {
   if (ocupada) return false;
@@ -270,6 +272,31 @@ function ponerAlDia(espera) {
   }), espera);
 }
 setInterval(() => { if (E && vista === 'compartido' && document.visibilityState === 'visible') ponerAlDia(0); }, 60e3);
+// Cargar o corregir un gasto o un ingreso a mano.
+let mano = null;
+function abrirMano(m) {
+  const p = !m && vista === 'compartido' && E.personas[0];
+  mano = m ? { clave: m.clave, tipo: m.tipo, medio: m.medio } : { clave: '', tipo: 'sale', medio: 'otro', con: p ? 'persona:' + p.id : '' };
+  elegida = m ? m.categoria : '';
+  reparto = '';
+  const op = (dato, v, t, si) => `<button data-${dato}="${v}" aria-pressed="${si}"><span>${t}</span></button>`;
+  abrir(`<h2 style="margin-top:0">${m ? 'Corregir' : 'Cargar a mano'}</h2>
+    <div class="chips" role="group" aria-label="Tipo" style="margin:0">${op('mtipo', 'sale', 'Gasto', mano.tipo === 'sale')}${op('mtipo', 'entra', 'Ingreso', mano.tipo === 'entra')}</div>
+    <div class="dos" style="align-items:end"><div><label for="mmonto">Monto, en pesos</label><input type="number" id="mmonto" autofocus inputmode="decimal" min="0" value="${m ? m.monto : ''}"></div><div><label for="mdia">Fecha</label><input type="date" id="mdia" max="${E.hoy}" value="${m ? m.dia : E.hoy}"></div></div>
+    <label for="mnombre" style="display:block;margin-top:14px">Qué fue (opcional)</label><input type="text" id="mnombre" maxlength="60" autocomplete="off" value="${m ? esc(m.nombre) : ''}">
+    <div class="chips" role="group" aria-label="Medio">${op('medio', 'efectivo', 'Efectivo', mano.medio === 'efectivo')}${op('medio', 'otro', 'Tarjeta, banco o app', mano.medio !== 'efectivo')}</div>
+    <div id="mrep"></div><div id="mcats" style="margin-top:14px"></div>
+    <div class="fijo" style="bottom:0"><button class="boton" id="manoguardar" style="margin-top:16px">Guardar</button></div>${m ? '<button class="plano" id="manoborrar">Borrar</button>' : ''}${cerrar}`);
+  pintarMano(m);
+}
+function pintarMano(m) {
+  $('mcats').innerHTML = `<p><b>Categoría</b></p>${chips(mano.tipo)}`;
+  repartoMano(m);
+}
+function repartoMano(m) {
+  mano.rep = m ? deMov(m) : mano.tipo === 'sale' ? mano.con || autoReparto('sale', elegida) : 'todo';
+  $('mrep').innerHTML = E.personas.length ? repartoHtml(mano.tipo, mano.rep, m && m.reparto && m.reparto.monto !== undefined ? m.reparto.monto : '') : '';
+}
 function abrirPersona(id) {
   const p = E.personas.find(x => x.id === id) || {};
   persona = { id: p.id || '', regla: p.regla || 'ingresos', categorias: (p.categorias || []).slice() };
@@ -371,7 +398,7 @@ function leyenda(cuando, v, w) {
 }
 const ancho = new ResizeObserver(() => dibujarLinea());
 
-const filaMov = m => `<button class="fila ${m.tipo === 'entra' ? 'entra' : ''} ${m.estado === 'devuelto' ? 'tachado' : ''}" ${m.ajeno ? 'disabled style="opacity:1;cursor:default"' : m.calculado ? `data-sueldomes="${esc(m.clave.slice(2))}"` : `data-mov="${esc(m.clave)}"`}>${ico(m.categoria)}<b>${esc(m.nombre)}</b><span class="n">${m.tipo === 'entra' ? '+' : ''}${pesos(m.monto, m.moneda)}</span><span class="bajo">${m.estado === 'devuelto' ? 'Devuelto, no suma' : m.leyendo ? 'Buscando detalles…' : m.calculado ? 'Calculado con el dólar cripto' : esc(m.ajeno ? 'Pagó ' + m.con : m.reparto && m.reparto.devuelve ? (m.tipo === 'entra' ? m.con + ' te devolvió su parte' : 'Le pagaste tu parte a ' + m.con) : cat(m.categoria).nombre)}${m.estado === 'ok' && m.miMonto < m.monto ? ' · Tu parte ' + pesos(m.miMonto, m.moneda) : ''}</span></button>`;
+const filaMov = m => `<button class="fila ${m.tipo === 'entra' ? 'entra' : ''} ${m.estado === 'devuelto' ? 'tachado' : ''}" ${m.ajeno ? 'disabled style="opacity:1;cursor:default"' : m.calculado ? `data-sueldomes="${esc(m.clave.slice(2))}"` : `data-mov="${esc(m.clave)}"`}>${ico(m.categoria)}<b>${esc(m.nombre)}</b><span class="n">${m.tipo === 'entra' ? '+' : ''}${pesos(m.monto, m.moneda)}</span><span class="bajo">${m.estado === 'devuelto' ? 'Devuelto, no suma' : m.leyendo ? 'Buscando detalles…' : m.calculado ? 'Calculado con el dólar cripto' : esc(m.ajeno ? 'Pagó ' + m.con : m.reparto && m.reparto.devuelve ? (m.tipo === 'entra' ? m.con + ' te devolvió su parte' : 'Le pagaste tu parte a ' + m.con) : cat(m.categoria).nombre)}${m.aMano ? ' · A mano' : ''}${m.estado === 'ok' && m.miMonto < m.monto ? ' · Tu parte ' + pesos(m.miMonto, m.moneda) : ''}</span></button>`;
 function porDias(l) {
   const dias = [];
   l.forEach(m => { if (!dias.length || dias[dias.length - 1][0] !== m.dia) dias.push([m.dia, []]); dias[dias.length - 1][1].push(m); });
@@ -408,7 +435,7 @@ function hola() {
   if (E.mes === E.hoy.slice(0, 7) && alerta) return di('piensa', alerta.titulo, alerta.texto);
   if (c && c.icono === 'baja') return di('fiesta', '¡' + c.titulo + '!', c.texto);
   if (c) return di('feliz', saludo, c.titulo + '. ' + c.texto);
-  return di('saluda', saludo, 'Todavía no hay gastos en estas fechas.');
+  return di('saluda', saludo, E.ajustes.sinMp ? 'Toca el botón + y carga tu primer gasto.' : 'Todavía no hay gastos en estas fechas.');
 }
 const moverRonda = () => { ronda = 0; saltadas = []; elegida = reparto = ''; };
 
@@ -419,7 +446,7 @@ const VISTAS = {
     ${paso(figura('arrow_upward', 'azul', 4), 'Toca <b>Compartir</b>, el cuadrado con una flecha. Si no lo ves, toca primero <b>•••</b>.')}${paso(figura('add_card', 'nara', 2), 'Elige <b>Agregar a inicio</b>. Si aparece <b>Abrir como app web</b>, déjalo activado.')}${paso(figura('home', 'verde', 3), 'Abre <b>Mis gastos</b> desde tu inicio y conecta tu cuenta ahí.')}
     <p class="nota">Hazlo antes de conectar tu cuenta: lo que guardes en Safari no pasa a la app.</p>
     <button class="plano" id="vermuestra">Probar con datos inventados</button></main>`;
-    return `<main class="inicio"><div style="text-align:center">${Dibujos.moni('saluda', 168)}</div><h1 style="padding:0;text-align:center">¡Hola! Soy Moni</h1><p style="text-align:center">Conecta Mercado Pago una vez y yo ordeno tus gastos.</p>
+    return `<main class="inicio"><div style="text-align:center">${Dibujos.moni('saluda', 168)}</div><h1 style="padding:0;text-align:center">¡Hola! Soy Moni</h1><p style="text-align:center">Conecta Mercado Pago una vez y yo ordeno tus gastos.</p><button class="plano" id="sinmp" style="margin:0">Todavía no tengo Mercado Pago</button>
     ${paso(figura('link', 'azul', 4), 'Abre el panel de Mercado Pago.')}${paso(figura('settings', 'nara', 2), 'Entra en tu aplicación → <b>Credenciales</b> → <b>Producción</b>.')}${paso(figura('shield', 'verde', 3), 'Copia el <b>Access Token</b> y pégalo aquí.')}
     <button class="plano" id="panel">Abrir el panel de Mercado Pago</button>${formClave}
     <p class="nota">La clave se guarda cifrada en este móvil. La app solo consulta: no puede pagar ni transferir.</p>
@@ -507,7 +534,7 @@ const VISTAS = {
     <div class="fijo"><button class="boton" id="responder" data-clave="${esc(p.clave)}" ${elegida ? '' : 'disabled'}>¡Listo!</button></div><button class="plano" id="saltar" data-clave="${esc(p.clave)}">No me acuerdo, saltar</button></main>`;
   },
   ajustes() {
-    const a = E.ajustes, estado = a.ejemplo ? 'Viendo datos inventados' : !a.hayClave ? 'Viendo tu reporte importado' : a.cuentaPrueba ? 'Conectada a una cuenta de prueba' : 'Conectada a tu cuenta real';
+    const a = E.ajustes, estado = a.ejemplo ? 'Viendo datos inventados' : a.sinMp ? 'Sin Mercado Pago por ahora' : !a.hayClave ? 'Viendo tu reporte importado' : a.cuentaPrueba ? 'Conectada a una cuenta de prueba' : 'Conectada a tu cuenta real';
     const bloque = (i, color, f, t, h) => `<section class="bloque"><h2>${figura(i, color, f)}${t}</h2>${h}</section>`;
     const importar = '<button class="plano" id="importar">Importar un reporte</button>';
     return `<main><h1>Ajustes</h1>
@@ -516,7 +543,7 @@ const VISTAS = {
     ${a.error ? `<p class="nota mal">${esc(a.error)}</p>` : ''}
     ${a.ejemplo ? '<button class="boton" id="salirmuestra" style="margin-top:16px">Conectar mi cuenta</button>' : a.hayClave ? `<button class="plano" id="leer">Leer ahora</button>${importar}
     <details><summary style="padding:12px 0">Cambiar la clave</summary>${formClave}</details>
-    <button class="plano" id="borrar">Desconectar y borrar la clave</button>` : `<p class="suave">Conecta tu cuenta y no tendrás que importar más.</p>${formClave}${importar}`}`)}
+    <button class="plano" id="borrar">Desconectar y borrar la clave</button>` : `<p class="suave">${a.sinMp ? 'Carga tus gastos con el botón +. Cuando tengas tu cuenta, conéctala aquí: no pierdes nada.' : 'Conecta tu cuenta y no tendrás que importar más.'}</p>${formClave}${importar}`}`)}
     ${a.hayClave && !a.ejemplo && !Movil.web ? bloque('notifications', 'rojo', 1, 'Avisos', `<label class="check"><input type="checkbox" id="avisos" ${a.avisos ? 'checked' : ''}>Avisarme cuando haya gastos por responder, y un resumen los lunes</label>
     ${a.avisos && !a.permisoAvisos ? '<p class="nota">Falta tu permiso para mostrar avisos.</p><button class="plano" id="permiso">Dar permiso</button>' : ''}`) : ''}
     ${bloque('palette', 'mora', 2, 'Apariencia', `<div class="tema" role="group" aria-label="Apariencia">${[['light', 'Claro', 'light_mode'], ['dark', 'Oscuro', 'dark_mode'], ['auto', 'Automático', 'contrast']].map(([id, t, i]) => `<button data-tema="${id}" aria-pressed="${a.tema === id}">${ms(i)}${t}</button>`).join('')}</div><p class="suave" style="margin:8px 4px">Automático sigue a tu móvil.</p>`)}
@@ -531,6 +558,8 @@ function pintar() {
   const inicio = E.ajustes.inicio;
   $('app').innerHTML = VISTAS[inicio ? 'inicio' : vista]();
   $('nav').hidden = inicio;
+  $('mas').innerHTML = ms('add');
+  $('mas').hidden = inicio || E.ajustes.ejemplo || vista === 'preguntas' || vista === 'ajustes';
   // Las piezas entran con movimiento solo al cambiar de pantalla, no en cada toque.
   const esta = inicio ? 'inicio' : vista;
   if (esta !== pintada) document.querySelector('main').classList.add('nueva');
@@ -576,6 +605,7 @@ document.addEventListener('click', ev => {
     marcar(b);
     const listo = $('responder') || $('guardar');
     if (listo) listo.disabled = false;
+    if ($('mrep') && !reparto && !mano.clave) repartoMano();
     // En una pregunta, muestra el reparto que se aplicaría solo con esa categoría.
     if ($('cajareparto') && E.personas.length && !reparto) $('cajareparto').innerHTML = repartoHtml(E.preguntas.find(p => p.clave === $('responder').dataset.clave).tipo, autoReparto('sale', elegida));
   }
@@ -620,11 +650,20 @@ document.addEventListener('click', ev => {
   else if (b.id === 'saltar') { saltadas.push(d.clave); elegida = reparto = ''; pintar(); scrollTo(0, 0); }
   else if (b.id === 'otra') { moverRonda(); pintar(); scrollTo(0, 0); }
   else if (b.id === 'importar') Movil.elegirArchivo();
+  else if (b.id === 'mas') abrirMano();
+  else if (d.mtipo) { if (d.mtipo !== mano.tipo) { mano.tipo = d.mtipo; elegida = reparto = ''; marcar(b); pintarMano(); } }
+  else if (d.medio) { mano.medio = d.medio; marcar(b); }
+  else if (b.id === 'manoguardar' && reparto === 'monto' && $('mimonto').value === '') brindis('Escribe cuánto pagas tú.');
+  else if (b.id === 'manoguardar') hacer('apiMano', { clave: mano.clave, tipo: mano.tipo, medio: mano.medio, monto: $('mmonto').value, dia: $('mdia').value, nombre: $('mnombre').value, categoria: elegida, reparto: leerReparto() || (mano.clave ? '' : mano.rep), mes: E.mes }).then(bien => { if (bien) brindis(E.yaEstaba ? 'Ya había llegado de Mercado Pago. Lo cuento una sola vez.' : 'Guardado'); });
+  else if (b.id === 'manoborrar') hacer('apiManoBorrar', { clave: mano.clave, mes: E.mes }, 'Borrado');
+  else if (d.distintos) hacer('apiDistintos', { clave: d.distintos, mes: E.mes }, 'Listo, cuento los dos');
+  else if (b.id === 'sinmp') { vista = 'resumen'; hacer('apiAjustes', { sinMp: true }).then(() => { Movil.programar(); scrollTo(0, 0); }); }
+  else if (d.mov && E.movimientos.find(x => x.clave === d.mov).aMano) abrirMano(E.movimientos.find(x => x.clave === d.mov));
   else if (d.mov) {
     const m = E.movimientos.find(x => x.clave === d.mov);
     elegida = m.categoria;
     reparto = '';
-    abrir(`<h2 style="margin-top:0">${esc(m.nombre)}</h2><p class="suave">${pesos(m.monto, m.moneda)} · ${esc(fecha(m.dia, { day: 'numeric', month: 'long' }))}</p>${repartoHtml(m.tipo, deMov(m), m.reparto && m.reparto.monto !== undefined ? m.reparto.monto : '')}<p style="margin-top:8px"><b>Categoría</b></p>${chips(m.tipo)}<label for="nombre">Cambiar nombre (opcional)</label><input type="text" id="nombre" maxlength="60" autocomplete="off">${m.recordable ? '<label class="check"><input type="checkbox" id="recordar">Aplicar a todos los pagos iguales, pasados y futuros</label>' : '<br><br>'}<button class="boton" id="guardar" data-clave="${esc(m.clave)}" ${elegida ? '' : 'disabled'}>Guardar</button>${cerrar}`);
+    abrir(`<h2 style="margin-top:0">${esc(m.nombre)}</h2><p class="suave">${pesos(m.monto, m.moneda)} · ${esc(fecha(m.dia, { day: 'numeric', month: 'long' }))}</p>${m.unido ? `<p class="nota">También lo cargaste a mano. Lo cuento una sola vez.<button class="plano" data-distintos="${esc(m.clave)}" style="margin:0">Son dos distintos</button></p>` : ''}${repartoHtml(m.tipo, deMov(m), m.reparto && m.reparto.monto !== undefined ? m.reparto.monto : '')}<p style="margin-top:8px"><b>Categoría</b></p>${chips(m.tipo)}<label for="nombre">Cambiar nombre (opcional)</label><input type="text" id="nombre" maxlength="60" autocomplete="off">${m.recordable ? '<label class="check"><input type="checkbox" id="recordar">Aplicar a todos los pagos iguales, pasados y futuros</label>' : '<br><br>'}<button class="boton" id="guardar" data-clave="${esc(m.clave)}" ${elegida ? '' : 'disabled'}>Guardar</button>${cerrar}`);
   }
   else if (d.limite) {
     const l = E.limites.find(x => x.categoria === d.limite);

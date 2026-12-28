@@ -3,7 +3,7 @@
   <img src="docs/portada-light.png" alt="Mis gastos: tus gastos de Mercado Pago, ordenados solos">
 </picture>
 
-<h3 align="center"><a href="https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta5.apk">⬇️ Descargar para Android</a></h3>
+<h3 align="center"><a href="https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta6.apk">⬇️ Descargar para Android</a></h3>
 <p align="center">Gratis · Android 8 o más nuevo · Versión beta</p>
 
 **Mis gastos** lee tu cuenta de Mercado Pago (Argentina) y ordena tus gastos e ingresos. No tienes que anotar ni exportar nada.
@@ -13,6 +13,7 @@
 - 🔄 **Lee sola** tus movimientos, más o menos cada hora.
 - 🏷️ **Los ordena por categoría.** Si no reconoce uno, lo resuelves como un juego de cartas.
 - 🏅 **Te da medallas** cuando ordenas todo, cuidas tus límites o gastas menos.
+- ✍️ **Carga a mano** lo que pagas en efectivo, o todo si todavía no tienes Mercado Pago.
 - 📄 **También importa** el reporte de Mercado Pago en CSV.
 - 📊 **Te muestra cómo vienes** en el mes, el año o las fechas que elijas.
 - 💡 **Te da consejos** y avisa si te acercas a un límite.
@@ -30,13 +31,17 @@
 
 ## Cómo instalarla
 
-1. En tu Android, toca **[Descargar](https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta5.apk)**.
+1. En tu Android, toca **[Descargar](https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta6.apk)**.
 2. Abre el archivo y toca **Instalar**. Android avisa que no conoce la app porque no viene de Google Play.
 3. Toca **Probar con datos inventados** para conocerla sin conectar nada.
 
 Después **se actualiza desde la app**. La primera vez, Android te pide permiso.
 
-> La versión para iPhone está en preparación.
+**En iPhone** no hay nada que descargar:
+
+1. Abre [hebelia.github.io/expenses-app](https://hebelia.github.io/expenses-app/) en Safari.
+2. Toca **Compartir → Agregar a inicio**.
+3. Abre **Mis gastos** desde tu inicio.
 
 ## Cómo conectar tu cuenta
 

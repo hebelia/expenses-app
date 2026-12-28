@@ -21,7 +21,7 @@ function rpc({ ruta, cuerpo }) {
   return [200, sql(`select public.${f}(${args})`, 'anon')];
 }
 const pago = (id, monto, desc, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: monto, transaction_amount_refunded: 0, currency_id: 'ARS', description: desc, operation_type: 'regular_payment', collector_id: 55, payer: { id: String(x.yo) }, ...x });
-async function movil(yo, pagos) {
+async function movil(yo, pagos, sinMp) {
   const g = crearMovilFalso(p => {
     if (p.ruta.startsWith('/nube/')) return rpc(p);
     if (p.ruta === '/users/me') return [200, { id: yo, tags: [] }];
@@ -30,9 +30,9 @@ async function movil(yo, pagos) {
     return [p.cuerpo ? 201 : 404, '{}'];
   });
   const reloj = { t: '2026-12-27T15:00:00Z' };
-  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
-  await a.apiGuardarClave('APP_USR-' + String(yo).repeat(20));
-  await a.sincronizar();
+  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, apiAjustes, apiMano, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
+  a.conectar = async () => { await a.apiGuardarClave('APP_USR-' + String(yo).repeat(20)); await a.sincronizar(); };
+  if (sinMp) a.apiAjustes({ sinMp: true }); else await a.conectar();
   return Object.assign(a, { g, reloj, pagos });
 }
 const PROYECTO = { ref: 'https://abcdefghijklmnopqrst.supabase.co', llave: 'sb_publishable_' + 'a'.repeat(30) };
@@ -174,4 +174,24 @@ test('la app rechaza la clave secreta de Supabase', async () => {
   assert.equal(a.llavePublica_(jwt('anon')), jwt('anon'));
   assert.equal(a.ref_('https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings'), 'abcdefghijklmnopqrst');
   assert.throws(() => a.ref_('https://malo.com'), /no sirve/);
+});
+
+test('se puede unir sin Mercado Pago, cargar a mano y vincularlo después sin repetir', { skip: salta }, async () => {
+  sql('truncate mis_gastos.grupos cascade');
+  const a = await movil(777, []);
+  await a.apiPersona({ nombre: 'Beto', regla: 'ingresos', miIngreso: 3000, suIngreso: 1, categorias: [] });
+  const { invitacion } = await a.apiInvitar({ persona: a.apiEstado().personas[0].id, miNombre: 'Ana', ...PROYECTO });
+  const b = await movil(888, [pago(3, 8000, 'Transferencia', { yo: 888, operation_type: 'money_transfer' })], true);
+  await b.apiUnirse({ invitacion, miNombre: 'Beto', miIngreso: 1000 });
+  const con = 'persona:' + b.apiEstado().personas[0].id;
+  b.apiMano({ tipo: 'sale', medio: 'otro', monto: '8000', dia: '2026-12-19', nombre: 'Cena', categoria: 'comida', reparto: con });
+  b.apiMano({ tipo: 'sale', medio: 'efectivo', monto: '1000', dia: '2026-12-20', nombre: 'Verdura', categoria: 'super', reparto: con });
+  await b.sincronizarUnion_(); await a.sincronizarUnion_();
+  assert.equal(a.apiEstado().compartido[0].saldo, -(9000 * 0.75));
+  await b.conectar();
+  await b.sincronizarUnion_(); await a.sincronizarUnion_();
+  assert.equal(b.apiEstado().union.estado, 'unido');
+  assert.equal(b.apiEstado().sale, 9000 * 0.25);
+  assert.equal(a.apiEstado().compartido[0].saldo, -(9000 * 0.75));
+  assert.deepEqual(a.apiEstado().movimientos.map(m => m.nombre).sort(), ['Cena', 'Verdura']);
 });

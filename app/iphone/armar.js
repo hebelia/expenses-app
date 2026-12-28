@@ -18,7 +18,8 @@ h = cambiar(h, '<title>Mis gastos</title>', `<title>Mis gastos</title>
 h = cambiar(h, '</style>', `body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(104px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
 nav{padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 dialog{padding-bottom:calc(24px + env(safe-area-inset-bottom))!important}
-.fijo{bottom:calc(80px + env(safe-area-inset-bottom))!important}
+#mas{bottom:calc(96px + env(safe-area-inset-bottom))}
+main .fijo{bottom:calc(80px + env(safe-area-inset-bottom))!important}
 button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 </style>`);
 fs.writeFileSync(path.join(salida, 'index.html'), h);
