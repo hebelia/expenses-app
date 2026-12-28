@@ -72,7 +72,7 @@ async function base_(u, funcion, datos) {
 
 function miPerfil_(u) {
   const p = leer_('personas').filter(x => x.id === u.persona)[0];
-  return { nombre: u.miNombre, ingreso: p.miIngreso, regla: p.regla, porcentaje: p.miPorcentaje, cambio: p.cambio || 0 };
+  return { nombre: u.miNombre, ingreso: p.miIngreso, moneda: monedas_(p)[0], regla: p.regla, porcentaje: p.miPorcentaje, cambio: p.cambio || 0 };
 }
 /** El ingreso de la otra persona llega siempre de su móvil. Cómo dividen es de los dos: vale el último cambio.
  * Qué categorías se comparten siempre lo elige cada uno en su móvil y no se copia: nadie comparte gastos ajenos. */
@@ -80,6 +80,7 @@ function aplicarPerfil_(personaId, suyo) {
   const personas = leer_('personas'), p = personas.filter(x => x.id === personaId)[0], antes = JSON.stringify(p);
   p.nombre = texto_(suyo.nombre).slice(0, 40) || p.nombre;
   p.suIngreso = Math.max(0, numero_(suyo.ingreso));
+  p.suMoneda = moneda_(suyo.moneda);
   if (suyo.cambio > (p.cambio || 0) && ['ingresos', 'mitades', 'fijo'].indexOf(suyo.regla) >= 0) {
     p.regla = suyo.regla;
     p.miPorcentaje = 100 - Math.min(100, Math.max(0, numero_(suyo.porcentaje)));
@@ -133,7 +134,7 @@ async function apiInvitar(d) {
     throw e;
   }
   guardarUnion_(u);
-  const invitacion = INVITACION + aB64_(new TextEncoder().encode(JSON.stringify({ r: u.ref, k: u.llave, c: codigo, g: u.clave, n: u.miNombre, i: p.regla === 'ingresos' })));
+  const invitacion = INVITACION + aB64_(new TextEncoder().encode(JSON.stringify({ r: u.ref, k: u.llave, c: codigo, g: u.clave, n: u.miNombre, i: p.regla === 'ingresos', m: monedas_(p)[0] })));
   return Object.assign(apiEstado(d.mes), { invitacion: invitacion });
 }
 
@@ -143,7 +144,7 @@ function leerInvitacion_(t) {
   try {
     const i = JSON.parse(new TextDecoder().decode(deB64_(m[1])));
     if (deB64_(i.g).length !== 32 || !i.c) throw 0;
-    return { ref: ref_(i.r), llave: llavePublica_(i.k), codigo: i.c, clave: i.g, nombre: texto_(i.n).slice(0, 40), pideIngreso: !!i.i };
+    return { ref: ref_(i.r), llave: llavePublica_(i.k), codigo: i.c, clave: i.g, nombre: texto_(i.n).slice(0, 40), pideIngreso: !!i.i, moneda: moneda_(i.m) };
   } catch (e) {
     throw new Error('Esa invitación no está completa. Cópiala entera.');
   }
@@ -152,7 +153,7 @@ function leerInvitacion_(t) {
 async function apiUnirse(d) {
   exigirCuenta_();
   if (union_() && union_().unido) throw new Error(ERRORES_UNION.completo);
-  const i = leerInvitacion_(d.invitacion), nombre = texto_(d.miNombre).slice(0, 40), ingreso = numero_(d.miIngreso);
+  const i = leerInvitacion_(d.invitacion), nombre = texto_(d.miNombre).slice(0, 40), sueldo = miSueldo_(), ingreso = sueldo || numero_(d.miIngreso);
   if (!nombre) throw new Error('Escribe tu nombre.');
   if (i.pideIngreso && !(ingreso > 0)) throw new Error('Escribe cuánto ganas por mes. Dividen según los ingresos.');
   const personas = leer_('personas');
@@ -160,11 +161,12 @@ async function apiUnirse(d) {
   let p = personas.filter(x => !x.oculta && normal_(x.nombre) === normal_(i.nombre))[0];
   const nueva = !p;
   if (nueva) p = { id: 'p' + azar_(9).replace(/[^\w]/g, ''), nombre: i.nombre, regla: 'mitades', suIngreso: 0, miPorcentaje: 50, categorias: [], desde: dia_(ahora_()).slice(0, 7) + '-01' };
-  p.miIngreso = ingreso || p.miIngreso || 0;
+  if (ingreso) { p.miIngreso = ingreso; p.miMoneda = sueldo ? 'USD' : moneda_(d.miMoneda); }
+  p.miIngreso = p.miIngreso || 0;
   p.cambio = 0; // manda lo que ya eligió quien invita
   if (nueva) personas.push(p);
   const u = { ref: i.ref, llave: i.llave, ficha: azar_(32), clave: i.clave, persona: p.id, miNombre: nombre, creador: false, unido: true, desde: 0, subidos: {} };
-  const perfil = { nombre: nombre, ingreso: p.miIngreso, regla: p.regla, porcentaje: p.miPorcentaje, cambio: 0 };
+  const perfil = { nombre: nombre, ingreso: p.miIngreso, moneda: monedas_(p)[0], regla: p.regla, porcentaje: p.miPorcentaje, cambio: 0 };
   await base_(u, 'mg_unirse', { p_codigo: i.codigo, p_ficha: u.ficha, p_dato: await cifrar_(perfil, u.clave) });
   guardar_('personas', personas);
   empezar_(Object.assign(u, { perfil: JSON.stringify(perfil) }));
@@ -214,6 +216,7 @@ async function hacerUnion_() {
     return true;
   };
   try {
+    aplicarSueldo_();
     for (let seguir = true; seguir;) {
       const d = await base_(u, 'mg_traer', { p_ficha: ficha, p_desde: u.desde });
       if (!d.otro) { anotar({ ultima: ahora_().toISOString(), falla: null, error: null }); return; }
@@ -229,6 +232,8 @@ async function hacerUnion_() {
       }
       seguir = d.gastos.length === 500;
     }
+    await actualizarCambio_();
+    if (mezclan_() && !cambio_()) throw new Error('Falta el valor del dólar para comparar sus ingresos. Lo intento de nuevo solo.');
     const perfil = JSON.stringify(miPerfil_(u));
     if (perfil !== u.perfil) {
       await base_(u, 'mg_perfil', { p_ficha: ficha, p_dato: await cifrar_(JSON.parse(perfil), u.clave) });

@@ -209,12 +209,17 @@ function repartoHtml(tipo, actual, monto) {
 const leerReparto = () => reparto === 'monto' ? 'monto:' + $('mimonto').value : reparto;
 
 const REGLAS = [['ingresos', 'Según ingresos'], ['mitades', 'Mitad y mitad'], ['fijo', 'Porcentaje fijo']];
+const plata = (n, moneda) => moneda === 'USD' ? dolares(n) : pesos(n);
+const monedas = (id, actual) => `<div class="chips" id="${id}" role="group" aria-label="Moneda" style="margin:8px 0 0">${[['USD', 'En dólares'], ['ARS', 'En pesos']].map(([v, t]) => `<button data-pmon="${v}" aria-pressed="${v === actual}"><span>${t}</span></button>`).join('')}</div>`;
 function cuentaPersona() {
   const n = id => Number($(id).value) || 0, r = persona.regla;
-  const parte = r === 'mitades' ? .5 : r === 'fijo' ? ($('pfijo').value === '' ? NaN : n('pfijo') / 100) : n('pmio') > 0 && n('psuyo') > 0 ? n('pmio') / (n('pmio') + n('psuyo')) : NaN;
+  const enUsd = (monto, moneda) => moneda === 'USD' ? monto : E.cambio ? monto / E.cambio : NaN;
+  const mio = persona.mio || { monto: n('pmio'), moneda: persona.moneda }, suyo = persona.suyo || { monto: n('psuyo'), moneda: persona.moneda };
+  const [a, b] = mio.moneda === suyo.moneda ? [mio.monto, suyo.monto] : [enUsd(mio.monto, mio.moneda), enUsd(suyo.monto, suyo.moneda)];
+  const parte = r === 'mitades' ? .5 : r === 'fijo' ? ($('pfijo').value === '' ? NaN : n('pfijo') / 100) : mio.monto > 0 && suyo.monto > 0 ? a / (a + b) : NaN;
   $('ping').hidden = r !== 'ingresos';
   $('pfij').hidden = r !== 'fijo';
-  $('pres').textContent = parte >= 0 && parte <= 1 ? `De cada $1.000, tú pagas ${pesos(parte * 1000)} y ${$('pnombre').value.trim() || 'la otra persona'} ${pesos(1000 - Math.round(parte * 1000))}.` : 'Completa los datos para ver el reparto.';
+  $('pres').textContent = parte >= 0 && parte <= 1 ? `De cada $1.000, tú pagas ${pesos(parte * 1000)} y ${$('pnombre').value.trim() || 'la otra persona'} ${pesos(1000 - Math.round(parte * 1000))}.` : r === 'ingresos' && mio.monto > 0 && suyo.monto > 0 ? 'Al guardar busco el dólar para comparar pesos con dólares.' : 'Completa los datos para ver el reparto.';
 }
 // Unir este móvil con el de la otra persona.
 const hora = f => new Date(f).toLocaleString('es-AR', { weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -246,17 +251,19 @@ async function invitar(d) {
     <p class="nota" id="textoinv" style="overflow-wrap:anywhere;max-height:120px;overflow:auto;-webkit-user-select:text;user-select:text">${esc(invitacion)}</p>
     <p class="suave" style="margin:10px 0 14px">Sirve una sola vez y vence en 24 horas.</p><button class="boton" id="mandar">Mandar</button>${cerrar}`);
 }
+let unirMoneda = 'ARS';
 function abrirUnirse() {
+  unirMoneda = 'ARS';
   abrir(`<h2 style="margin-top:0">Tengo una invitación</h2>
     <label for="jinv">Pégala aquí</label><input type="text" id="jinv" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MG1.…">
     <label for="jnombre" style="display:block;margin-top:14px">Tu nombre</label><input type="text" id="jnombre" maxlength="40" autocomplete="off">
-    <label for="jingreso" style="display:block;margin-top:14px">Cuánto ganas por mes, en pesos</label><input type="number" id="jingreso" inputmode="decimal" min="0">
+    ${E.miSueldo ? `<p style="margin-top:14px">Uso tu sueldo de Ingresos: <b>${dolares(E.miSueldo)}</b>.</p>` : `<label for="jingreso" style="display:block;margin-top:14px">Cuánto ganas por mes</label><input type="number" id="jingreso" inputmode="decimal" min="0">${monedas('jmons', unirMoneda)}`}
     <p class="nota" id="jquien">Tu ingreso solo sirve para calcular cuánto paga cada uno. Lo ve quien te invitó y solo tú lo cambias.</p>
     <button class="boton" id="unirme" style="margin-top:14px">Unirme</button>${cerrar}`);
 }
 function quienInvita() {
   let t = 'Tu ingreso solo sirve para calcular cuánto paga cada uno. Lo ve quien te invitó y solo tú lo cambias.';
-  try { const i = leerInvitacion_($('jinv').value); t = `Te invita ${i.nombre}. Verá tu ingreso y los gastos que marques como compartidos. Los demás no salen de tu móvil.`; } catch (e) { /* todavía no está completa */ }
+  try { const i = leerInvitacion_($('jinv').value); t = `Te invita ${i.nombre}. Verá tu ingreso y los gastos que marques como compartidos. Los demás no salen de tu móvil.`; if (i.moneda && $('jmons') && !$('jingreso').value) $('jmons').querySelector(`[data-pmon=${i.moneda}]`).click(); } catch (e) { /* todavía no está completa */ }
   $('jquien').textContent = t;
 }
 // Sube y trae lo compartido sin interrumpir lo que la persona está haciendo.
@@ -290,7 +297,7 @@ function abrirMano(m) {
   pintarMano(m);
 }
 function pintarMano(m) {
-  $('mcats').innerHTML = `<p><b>Categoría</b></p>${chips(mano.tipo)}`;
+  $('mcats').innerHTML = `${mano.tipo === 'entra' && E.miSueldo ? '<p class="nota" style="margin:0 0 12px">Tu sueldo en dólares ya se suma solo. No lo cargues aquí.</p>' : ''}<p><b>Categoría</b></p>${chips(mano.tipo)}`;
   repartoMano(m);
 }
 function repartoMano(m) {
@@ -300,10 +307,15 @@ function repartoMano(m) {
 function abrirPersona(id) {
   const p = E.personas.find(x => x.id === id) || {};
   persona = { id: p.id || '', regla: p.regla || 'ingresos', categorias: (p.categorias || []).slice() };
+  // "mio" y "suyo" son los que no se escriben aquí: vienen del sueldo de Ingresos y del móvil de la otra persona.
+  persona.mio = E.miSueldo ? { monto: E.miSueldo, moneda: 'USD' } : null;
+  persona.suyo = unido(p.id) ? { monto: p.suIngreso, moneda: p.suMoneda } : null;
+  persona.moneda = (p.id && (persona.mio ? p.suMoneda : p.miMoneda)) || (E.miSueldo ? 'USD' : 'ARS');
+  const fijo = (t, x) => `<div><label>${t}</label><input type="text" value="${x.monto ? esc(plata(x.monto, x.moneda)) : 'Falta'}" disabled></div>`;
   const num = (i, t, v) => `<div><label for="${i}">${t}</label><input type="number" id="${i}" inputmode="decimal" min="0" value="${v || v === 0 ? v : ''}"></div>`;
   abrir(`<h2 style="margin-top:0">${p.id ? esc(p.nombre) : 'Nueva persona'}</h2><label for="pnombre">Nombre</label><input type="text" id="pnombre" maxlength="40" autocomplete="off" value="${esc(p.nombre)}" ${unido(p.id) ? 'disabled' : ''}>
     <p style="margin-top:20px"><b>¿Cómo dividen?</b></p><div class="chips" id="preglas" style="margin-top:6px">${REGLAS.map(([v, t]) => `<button data-regla="${v}" aria-pressed="${v === persona.regla}"><span>${t}</span></button>`).join('')}</div>
-    <div id="ping" class="dos">${num('pmio', 'Tus ingresos', p.miIngreso || '')}${unido(p.id) ? `<div><label for="psuyo">Sus ingresos</label><input type="number" id="psuyo" value="${p.suIngreso || ''}" disabled></div>` : num('psuyo', 'Sus ingresos', p.suIngreso || '')}</div>${unido(p.id) ? `<p class="suave" style="margin-top:8px">Su ingreso lo cambia ${esc(p.nombre)} desde su móvil. Si cambias cómo dividen, cambia en los dos.</p>` : ''}
+    <div id="ping"><div class="dos">${persona.mio ? fijo('Tu sueldo', persona.mio) : num('pmio', 'Ganas por mes', p.miIngreso || '')}${persona.suyo ? fijo('Su ingreso', persona.suyo) : num('psuyo', 'Gana por mes', p.suMoneda === persona.moneda && p.suIngreso || '')}</div>${persona.mio && persona.suyo ? '' : monedas('pmons', persona.moneda)}${persona.mio ? '<p class="suave" style="margin-top:8px">Tu sueldo sale de Ingresos.</p>' : ''}</div>${unido(p.id) ? `<p class="suave" style="margin-top:8px">Su ingreso lo cambia ${esc(p.nombre)} desde su móvil. Si cambias cómo dividen, cambia en los dos.</p>` : ''}
     <div id="pfij">${num('pfijo', 'Tu porcentaje', p.regla === 'fijo' ? p.miPorcentaje : '')}</div>
     <p class="nota" id="pres"></p>
     <p style="margin-top:20px"><b>Compartir siempre</b></p><p class="suave">Estos gastos se dividen solos, desde este mes.</p>
@@ -316,14 +328,15 @@ const dolares = n => 'USD ' + n.toLocaleString('es-AR', { minimumFractionDigits:
 const campo = (id, t, v, extra = '') => `<div><label for="${id}">${t}</label><input type="number" id="${id}" inputmode="decimal" step="any" min="0" value="${v || v === 0 ? v : ''}" ${extra}></div>`;
 const leerN = id => Number($(id).value) || 0;
 function abrirSueldo() {
-  const s = E.ingresos.sueldo || {};
+  // Si ya escribió cuánto gana en dólares para dividir, no lo pide otra vez.
+  const ya = E.ajustes.ejemplo ? null : E.personas.find(p => p.miMoneda === 'USD' && p.miIngreso > 0), s = E.ingresos.sueldo || (ya ? { monto: ya.miIngreso } : {});
   abrir(`<h2 style="margin-top:0">Tu sueldo en dólares</h2>
-    ${campo('smonto', 'Sueldo por mes, en USD', s.monto)}
+    ${campo('smonto', 'Sueldo por mes, en USD', s.monto)}<p class="suave" style="margin-top:6px">¿Cobras en otra moneda? Escribe los dólares que te quedan después del cambio.</p>
     <div style="margin-top:14px">${campo('sreem', 'Reintegro de la empresa, en USD (opcional)', s.reembolso || '')}<p class="suave">Por ejemplo, suscripciones que pagas por ella. No cuenta como sueldo.</p></div>
     <div style="margin-top:14px">${campo('sreci', 'Lo que te llega, después de la comisión', s.recibido, 'placeholder="Vacío si no te cobran"')}</div>
     <div style="margin-top:14px">${campo('sdia', '¿Qué día cobras?', s.dia || 1, 'max="31"')}</div>
     <p class="nota" id="sres"></p>
-    <label class="check"><input type="checkbox" id="spesos" ${s.aPesos === false ? '' : 'checked'}>Cambio esos dólares a pesos y los recibo en Mercado Pago. No los sumes dos veces.</label>
+    <label class="check" ${E.ajustes.sinMp ? 'hidden' : ''}><input type="checkbox" id="spesos" ${s.aPesos === false ? '' : 'checked'}>Cambio esos dólares a pesos y los recibo en Mercado Pago. No los sumes dos veces.</label>
     <label class="check"><input type="checkbox" id="santes" ${E.ingresos.sueldo && !E.ingresos.anteriores ? '' : 'checked'}>Usar este sueldo también en los meses anteriores que ve la app</label>
     <button class="boton" id="sguardar">Guardar</button>${E.ingresos.sueldo ? '<button class="plano" id="squitar">Quitar el sueldo</button>' : ''}${cerrar}`);
   cuentaSueldo();
@@ -335,7 +348,7 @@ function cuentaSueldo() {
 function abrirSueldoMes(mes) {
   const r = E.ingresos.meses.find(x => x.mes === mes) || {}, s = E.ingresos.sueldo;
   if (!s) return;
-  abrir(`<h2 style="margin-top:0">Sueldo de ${esc(fecha(mes, { month: 'long', year: 'numeric' }))}</h2>${campo('mreci', 'Lo que te llegó, en USD', r.recibido || s.recibido)}<div style="margin-top:14px">${campo('mvalor', 'A cuánto cambiaste cada dólar, en pesos', r.valor || '')}</div><p class="suave" style="margin:10px 0 18px">Solo cambia este mes.</p><button class="boton" id="mguardar" data-mes="${esc(mes)}">Guardar</button>${cerrar}`);
+  abrir(`<h2 style="margin-top:0">Sueldo de ${esc(fecha(mes, { month: 'long', year: 'numeric' }))}</h2>${campo('mreci', 'Lo que te llegó, en USD', r.recibido || s.recibido)}<div style="margin-top:14px">${campo('mvalor', 'A cuánto cambiaste cada dólar, en pesos', r.valor || '')}</div><p class="suave" style="margin:10px 0 18px">Solo cambia ese mes. Si no tocas el dólar, lo sigo buscando yo.</p><button class="boton" id="mguardar" data-mes="${esc(mes)}">Guardar</button>${cerrar}`);
 }
 function abrirMeta() {
   const m = E.ingresos.meta || {}, usd = E.ingresos.valor > 0;
@@ -487,6 +500,7 @@ const VISTAS = {
     return `<main><h1>Compartido</h1>${barraPeriodo()}
     ${E.personas.map(p => { const c = E.compartido.find(x => x.id === p.id) || { total: 0, miParte: 0, suParte: 0, devolvio: 0, devolvi: 0, saldo: 0 }; return `<section class="total" style="margin-bottom:12px;background:#7627bb;color:#fff"><span class="adorno" style="width:130px;height:130px;right:-34px;top:-44px;color:#d01884">${Dibujos.forma(2)}</span><p>Con ${esc(p.nombre)}</p><p class="grande" style="font-size:38px">${pesos(c.total)}</p>
       <div class="partes" aria-hidden="true"><span style="flex:${p.parte}">${porciento(p.parte)}</span><span style="flex:${1 - p.parte}">${porciento(1 - p.parte)}</span></div>
+      ${p.regla === 'ingresos' && unido(p.id) && p.suIngreso ? `<p style="margin-top:10px;font-size:14px">Ganas ${plata(p.miIngreso, p.miMoneda)}. ${esc(p.nombre)}, ${plata(p.suIngreso, p.suMoneda)}${p.suMoneda === 'USD' && (E.cambio || E.ingresos.valor) ? ` (aprox. ${pesos(p.suIngreso * (E.ingresos.valor || E.cambio))})` : ''}.</p>` : ''}
       <div class="par"><p>Tu parte<b>${pesos(c.miParte)}</b></p><p>Su parte<b>${pesos(c.suParte)}</b></p></div>${c.devolvio ? `<p style="margin-top:12px;font-size:14px">Ya te devolvió ${pesos(c.devolvio)}.</p>` : ''}${c.devolvi ? `<p style="margin-top:12px;font-size:14px">Ya le pagaste ${pesos(c.devolvi)}.</p>` : ''}${unido(p.id) ? `<p style="margin-top:12px"><b>${Math.abs(c.saldo) < 1 ? 'Están a mano.' : c.saldo > 0 ? `${esc(p.nombre)} te debe ${pesos(c.saldo)}` : `Le debes ${pesos(-c.saldo)}`}</b></p>` : ''}
       <button class="plano" data-persona="${esc(p.id)}" style="color:inherit;margin:8px 0 -12px;text-decoration:underline">Cambiar cómo dividimos</button></section>${bloqueUnion(p)}`; }).join('')}
     ${porDias(l) || '<p class="suave" style="padding:12px 4px">No compartiste gastos en estas fechas. Para compartir uno, tócalo en Actividad.</p>'}
@@ -501,7 +515,7 @@ const VISTAS = {
       : mes ? `${cuenta(['Sueldo', dolares(mes.monto)], ...(mes.reembolso ? [['Reintegro, aparte', '+' + dolares(mes.reembolso)]] : []), ...(mes.comision > 0 ? [['Comisión', '−' + dolares(mes.comision)]] : []), ['Recibes', dolares(mes.recibido), 1], ...(mes.reembolso ? [['Para ti, sin el reintegro', dolares(mes.neto)]] : []), ['En pesos, aprox.', pesos(mes.pesos), 1])}
         <p class="nota">${E.ajustes.ejemplo ? 'Valor inventado: ' : 'Dólar cripto: '}${pesos(mes.valor)}${mes.manual ? ', escrito por ti.' : `, del ${esc(fecha(mes.fecha, { day: 'numeric', month: 'long' }))}. ${mes.previsto ? 'Todavía no cobraste: cambia hasta ese día.' : 'Es una estimación y ya no cambia.'}${E.ajustes.ejemplo ? '' : ` Fuente: ${mes.previsto || mes.fecha === E.hoy ? 'DolarApi' : 'ArgentinaDatos'}.`}`}</p>
         ${g.cambiado ? `<p class="suave" style="margin-top:12px">Llegaron ${pesos(g.cambiado)} a Mercado Pago como cambio de dólares. No los sumo otra vez.</p>${g.cambiado > mes.pesos * 1.05 ? `<p class="nota"><b>Es ${pesos(g.cambiado - mes.pesos)} más que tu sueldo.</b> Si algo vino de otro lado, tócalo en “Lo que llegó” y elige qué fue. Así sí se suma.</p>` : ''}` : ''}
-        <button class="plano" data-sueldomes="${mes.mes}">Corregir este mes</button><button class="plano" data-sueldo style="margin-top:0">Cambiar mi sueldo</button>`
+        <button class="plano" data-sueldomes="${mes.mes}">Este mes cobré otro monto</button><button class="plano" data-sueldo style="margin-top:0">Cambiar mi sueldo</button>`
       : E.periodo.tipo !== 'mes' && g.meses.length ? `<div>${g.meses.filter(m => m.mes + '-31' >= E.periodo.desde && m.mes + '-01' <= E.periodo.hasta).map(m => `<button class="fila sinico" data-sueldomes="${m.mes}"><b>${esc(fecha(m.mes, { month: 'long', year: 'numeric' }))}</b><span class="n">${pesos(m.pesos)}</span><span class="bajo">${dolares(m.neto)} a ${pesos(m.valor)}</span></button>`).join('')}</div><button class="plano" data-sueldo>Cambiar mi sueldo</button>`
       : `<p class="suave">${E.mes < s.desde ? 'En este mes todavía no contabas tu sueldo.' : 'Todavía no pude buscar el valor del dólar. Lo intento solo.'}</p>${E.periodo.tipo === 'mes' ? `<button class="plano" data-sueldomes="${E.mes}">Escribirlo yo</button>` : ''}<button class="plano" data-sueldo style="margin-top:0">Cambiar mi sueldo</button>`;
     const m = g.meta, plata = n => m.moneda === 'USD' ? dolares(Math.round(n)) : pesos(n);
@@ -624,18 +638,19 @@ document.addEventListener('click', ev => {
   else if (b.id === 'mguardar') hacer('apiSueldoMes', { cual: d.mes, recibido: $('mreci').value, valor: $('mvalor').value, mes: E.mes }, 'Guardado');
   else if (b.id === 'tguardar') hacer('apiMeta', { nombre: $('tnombre').value, monto: $('tmonto').value, inicial: $('tini').value, moneda, mes: E.mes }, 'Guardado');
   else if (b.id === 'tquitar') hacer('apiMeta', { quitar: true, mes: E.mes }, 'Listo');
+  else if (d.pmon) { if (persona) persona.moneda = d.pmon; unirMoneda = d.pmon; marcar(b); if ($('pres')) cuentaPersona(); }
   else if (d.regla) { persona.regla = d.regla; marcar(b); cuentaPersona(); }
   else if (d.pcat) {
     const i = persona.categorias.indexOf(d.pcat);
     if (i < 0) persona.categorias.push(d.pcat); else persona.categorias.splice(i, 1);
     b.setAttribute('aria-pressed', i < 0);
   }
-  else if (b.id === 'pguardar') hacer('apiPersona', { ...persona, nombre: $('pnombre').value, miIngreso: $('pmio').value, suIngreso: $('psuyo').value, miPorcentaje: $('pfijo').value, mes: E.mes }, 'Guardado');
+  else if (b.id === 'pguardar') hacer('apiPersona', { ...persona, nombre: $('pnombre').value, miIngreso: $('pmio') ? $('pmio').value : '', suIngreso: $('psuyo') ? $('psuyo').value : '', miMoneda: persona.moneda, suMoneda: persona.moneda, miPorcentaje: $('pfijo').value, mes: E.mes }, 'Guardado');
   else if (d.invitar) abrirInvitar(d.invitar);
   else if (b.id === 'invitar') invitar({ persona: unirPersona, ref: $('uref').value, llave: $('ullave').value, miNombre: $('unombre').value });
   else if (b.id === 'mandar') Movil.compartir(invitacion);
   else if (b.id === 'tengo') abrirUnirse();
-  else if (b.id === 'unirme') hacer('apiUnirse', { invitacion: $('jinv').value, miNombre: $('jnombre').value, miIngreso: $('jingreso').value, mes: E.mes }, '¡Móviles unidos!').then(bien => { if (bien) Dibujos.confeti(); });
+  else if (b.id === 'unirme') hacer('apiUnirse', { invitacion: $('jinv').value, miNombre: $('jnombre').value, miIngreso: $('jingreso') ? $('jingreso').value : '', miMoneda: unirMoneda, mes: E.mes }, '¡Móviles unidos!').then(bien => { if (bien) Dibujos.confeti(); });
   else if (b.id === 'separar') abrir(`<h2 style="margin-top:0">¿Separar los móviles?</h2><p style="margin-bottom:16px">Se borra todo de la base compartida, para los dos. Lo que ya dividieron queda en cada móvil.</p><button class="boton" id="separarsi">Sí, separar</button>${cerrar}`);
   else if (b.id === 'separarsi') hacer('apiSeparar', { mes: E.mes }, 'Separados');
   else if (b.id === 'pquitar') hacer('apiPersona', { id: persona.id, quitar: true, mes: E.mes }, 'Lo ya dividido no cambia');

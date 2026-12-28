@@ -1,7 +1,7 @@
 {
-  "codigo": 6,
-  "nombre": "1.0-beta6",
-  "archivo": "mis-gastos-1.0-beta6.apk",
-  "sha256": "315a04e10c9fa8b696982f9da89ab0c3808cb1f57f7fef0139798d1151fc3e9e",
-  "novedades": "Carga gastos e ingresos a mano con el botón +. También funciona sin Mercado Pago."
+  "codigo": 7,
+  "nombre": "1.0-beta7",
+  "archivo": "mis-gastos-1.0-beta7.apk",
+  "sha256": "2d2589041cc95fcf6f21ec9dc5dd082968517c186130ee092539dadc4ee9f0bd",
+  "novedades": "Dividan según lo que gana cada uno en dólares o en pesos. El sueldo se corrige mes a mes."
 }

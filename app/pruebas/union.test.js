@@ -24,13 +24,14 @@ const pago = (id, monto, desc, x = {}) => ({ id, status: 'approved', date_approv
 async function movil(yo, pagos, sinMp) {
   const g = crearMovilFalso(p => {
     if (p.ruta.startsWith('/nube/')) return rpc(p);
+    if (p.ruta.startsWith('/dolar/')) return [200, { compra: 1500 }];
     if (p.ruta === '/users/me') return [200, { id: yo, tags: [] }];
     if (p.ruta.startsWith('/v1/payments/search')) return [200, { paging: { total: pagos.length }, results: pagos }];
     if (p.ruta.includes('/search')) return [200, { results: [], paging: { total: 0 } }];
     return [p.cuerpo ? 201 : 404, '{}'];
   });
   const reloj = { t: '2026-12-27T15:00:00Z' };
-  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, apiAjustes, apiMano, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
+  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, apiAjustes, apiMano, apiSueldo, apiSueldoMes, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
   a.conectar = async () => { await a.apiGuardarClave('APP_USR-' + String(yo).repeat(20)); await a.sincronizar(); };
   if (sinMp) a.apiAjustes({ sinMp: true }); else await a.conectar();
   return Object.assign(a, { g, reloj, pagos });
@@ -194,4 +195,42 @@ test('se puede unir sin Mercado Pago, cargar a mano y vincularlo después sin re
   assert.equal(b.apiEstado().sale, 9000 * 0.25);
   assert.equal(a.apiEstado().compartido[0].saldo, -(9000 * 0.75));
   assert.deepEqual(a.apiEstado().movimientos.map(m => m.nombre).sort(), ['Cena', 'Verdura']);
+});
+
+test('los dos cobran en dólares: el sueldo se escribe una vez y se corrige por mes', { skip: salta }, async () => {
+  sql('truncate mis_gastos.grupos cascade');
+  const a = await movil(777, []);
+  await a.apiSueldo({ monto: '3000', reembolso: '40', recibido: '3030', dia: '1', aPesos: true });
+  await a.apiPersona({ nombre: 'Beto', regla: 'ingresos', suIngreso: '1', suMoneda: 'USD', categorias: [] });
+  const { invitacion } = await a.apiInvitar({ persona: a.apiEstado().personas[0].id, miNombre: 'Ana', ...PROYECTO });
+  assert.equal(a.leerInvitacion_(invitacion).moneda, 'USD');
+  const b = await movil(888, [], true);
+  // Carga su sueldo en Ingresos sin Mercado Pago y no lo repite al unirse.
+  assert.equal((await b.apiSueldo({ monto: '1000', reembolso: '', recibido: '', dia: '5', aPesos: true })).entra, 1500000);
+  await b.apiUnirse({ invitacion, miNombre: 'Beto', miIngreso: '' });
+  await a.sincronizarUnion_();
+  assert.deepEqual([a.apiEstado().personas[0].suIngreso, a.apiEstado().personas[0].suMoneda, a.apiEstado().personas[0].parte], [1000, 'USD', 0.75]);
+  // Este mes el cambio le dejó más dólares.
+  const e = b.apiSueldoMes({ cual: '2026-12', recibido: '3000', valor: '1500' });
+  assert.deepEqual([e.entra, e.personas[0].parte, e.ingresos.meses[0].comision, !!e.ingresos.meses[0].manual], [4500000, 0.5, 0, false]);
+  await b.sincronizarUnion_(); await a.sincronizarUnion_();
+  assert.equal(a.apiEstado().personas[0].parte, 0.5);
+  // Al mes siguiente vuelve a su sueldo de siempre.
+  a.reloj.t = b.reloj.t = '2027-01-10T15:00:00Z';
+  await b.sincronizar(); await a.sincronizar();
+  assert.equal(a.apiEstado().personas[0].parte, 0.75);
+  // Con comisión, corregir lo que llegó no cambia el sueldo oficial.
+  a.apiSueldoMes({ cual: '2027-01', recibido: '3020', valor: '' });
+  assert.equal(a.apiEstado().miSueldo, 3000);
+});
+
+test('uno gana en dólares y el otro en pesos: se comparan con el dólar cripto', { skip: salta }, async () => {
+  sql('truncate mis_gastos.grupos cascade');
+  const a = await movil(777, []), b = await movil(888, [], true);
+  await a.apiSueldo({ monto: '1000', reembolso: '', recibido: '', dia: '1' });
+  await a.apiPersona({ nombre: 'Beto', regla: 'ingresos', suIngreso: '1', suMoneda: 'USD', categorias: [] });
+  const { invitacion } = await a.apiInvitar({ persona: a.apiEstado().personas[0].id, miNombre: 'Ana', ...PROYECTO });
+  await b.apiUnirse({ invitacion, miNombre: 'Beto', miIngreso: '500000', miMoneda: 'ARS' });
+  await a.sincronizarUnion_();
+  assert.deepEqual([a.apiEstado().personas[0].parte, b.apiEstado().personas[0].parte], [0.75, 0.25]);
 });

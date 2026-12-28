@@ -380,7 +380,7 @@ function categorizarTodo_(movs, cuenta) {
 // ---------------------------------------------------------------- Gastos compartidos
 
 /*
- * personas: { id, nombre, regla: 'ingresos' | 'mitades' | 'fijo', miIngreso, suIngreso, miPorcentaje, categorias, desde, oculta }
+ * personas: { id, nombre, regla: 'ingresos' | 'mitades' | 'fijo', miIngreso, miMoneda, suIngreso, suMoneda, miPorcentaje, categorias, desde, oculta }
  * movimiento.reparto, si se comparte:
  *   { persona, parte }           "parte" es la fracción que paga la dueña de la app
  *   { persona: '', monto }       un monto escrito a mano
@@ -391,7 +391,40 @@ function categorizarTodo_(movs, cuenta) {
 function parte_(p) {
   if (p.regla === 'mitades') return 0.5;
   if (p.regla === 'fijo') return p.miPorcentaje / 100;
-  return p.miIngreso + p.suIngreso > 0 ? p.miIngreso / (p.miIngreso + p.suIngreso) : 0.5;
+  // En la misma moneda no hace falta el dólar: la proporción no cambia con su valor.
+  const v = monedas_(p)[0] === monedas_(p)[1] ? 1 : cambio_();
+  const mio = p.miIngreso * (monedas_(p)[0] === 'USD' ? v : 1), suyo = p.suIngreso * (monedas_(p)[1] === 'USD' ? v : 1);
+  return v && mio + suyo > 0 ? mio / (mio + suyo) : 0.5;
+}
+/** Las versiones viejas no guardaban la moneda. Nadie gana menos de $20.000 por mes: esos montos estaban en dólares. */
+function monedas_(p) {
+  const de = (monto, moneda) => moneda || (monto > 0 && monto < 20000 ? 'USD' : 'ARS');
+  return [de(p.miIngreso, p.miMoneda), de(p.suIngreso, p.suMoneda)];
+}
+/** Dólar cripto para comparar un ingreso en dólares con otro en pesos. Se busca una vez por mes, así la división no se mueve cada día. */
+function cambio_() { return (JSON.parse(prop_('CAMBIO') || 'null') || { valor: 0 }).valor; }
+function mezclan_() { return leer_('personas').some(p => !p.oculta && p.regla === 'ingresos' && p.miIngreso > 0 && p.suIngreso > 0 && monedas_(p)[0] !== monedas_(p)[1]); }
+async function actualizarCambio_() {
+  const mes = dia_(ahora_()).slice(0, 7), previo = JSON.parse(prop_('CAMBIO') || 'null');
+  if (esEjemplo_() || !mezclan_() || (previo && previo.mes === mes)) return;
+  const valor = await dolar_('');
+  if (!valor) return;
+  ponerProp_('CAMBIO', JSON.stringify({ mes: mes, valor: valor }));
+  recalcular_();
+}
+/** El sueldo de Ingresos es también el ingreso para dividir: no se escribe dos veces. Vale el de este mes, si se corrigió. */
+function miSueldo_() {
+  const i = !esEjemplo_() && ingresos_(cuenta_());
+  if (!i || !i.sueldo) return 0;
+  const este = i.meses[dia_(ahora_()).slice(0, 7)];
+  return este && este.propio ? este.monto : i.sueldo.monto;
+}
+function aplicarSueldo_() {
+  const monto = miSueldo_(), personas = leer_('personas'), distintas = personas.filter(p => p.miIngreso !== monto || p.miMoneda !== 'USD');
+  if (!monto || !distintas.length) return;
+  distintas.forEach(p => { p.miIngreso = monto; p.miMoneda = 'USD'; });
+  guardar_('personas', personas);
+  recalcular_();
 }
 function miMonto_(m) {
   if (m.tipo !== 'sale' || !m.reparto) return m.monto;
@@ -446,6 +479,7 @@ function compartido_(movs, personas, periodo) {
   }).filter(x => x.total || x.devolvio || x.devolvi);
 }
 
+function moneda_(m) { return m === 'USD' || m === 'ARS' ? m : undefined; }
 function apiPersona(d) {
   const personas = leer_('personas'), nombre = texto_(d.nombre);
   const previa = personas.filter(p => p.id === d.id)[0];
@@ -457,7 +491,7 @@ function apiPersona(d) {
     if (!nombre) throw new Error('Escribe un nombre.');
     const p = {
       id: previa ? previa.id : 'p' + ahora_().getTime().toString(36) + Math.random().toString(36).slice(2, 8), nombre: nombre, regla: d.regla,
-      miIngreso: numero_(d.miIngreso), suIngreso: unida ? previa.suIngreso : numero_(d.suIngreso), miPorcentaje: numero_(d.miPorcentaje),
+      miIngreso: miSueldo_() || numero_(d.miIngreso), miMoneda: miSueldo_() ? 'USD' : moneda_(d.miMoneda), suIngreso: unida ? previa.suIngreso : numero_(d.suIngreso), suMoneda: unida ? previa.suMoneda : moneda_(d.suMoneda), miPorcentaje: numero_(d.miPorcentaje),
       categorias: (d.categorias || []).filter(c => categoria_(c) && categoria_(c).clase === 'gasto'),
       desde: previa ? previa.desde : dia_(ahora_()).slice(0, 7) + '-01',
     };
@@ -574,7 +608,8 @@ function sincronizar() {
 
 async function leerTodo_() {
   if (esEjemplo_()) { cargarEjemplo_(); return; }
-  try { await actualizarDolar_(cuenta_()); } catch (e) { /* se intenta en la próxima lectura */ }
+  aplicarSueldo_();
+  try { await actualizarDolar_(cuenta_()); await actualizarCambio_(); } catch (e) { /* se intenta en la próxima lectura */ }
   if (!Movil.hayClave()) return; // solo hay reportes importados
   // Desde esta versión se aprovechan más datos del reporte: se vuelve a pedir una vez.
   if (prop_('FORMATO') !== '2') {
@@ -892,7 +927,8 @@ async function actualizarDolar_(cuenta) {
     const i = ingresos_(cuenta);
     // Mientras se consultaba, la persona pudo cambiarlo o quitarlo.
     if (!i.sueldo || (i.meses[mes] && i.meses[mes].fija)) continue;
-    i.meses[mes] = { monto: i.sueldo.monto, reembolso: i.sueldo.reembolso, recibido: i.sueldo.recibido, valor: valor, fecha: llego ? cobro : hoy, fija: llego };
+    const de = i.meses[mes] && i.meses[mes].propio ? i.meses[mes] : i.sueldo;
+    i.meses[mes] = { propio: de !== i.sueldo, monto: de.monto, reembolso: de.reembolso, recibido: de.recibido, valor: valor, fecha: llego ? cobro : hoy, fija: llego };
     guardarIngresos_(cuenta, i);
   }
 }
@@ -964,10 +1000,11 @@ async function apiSueldo(d) {
     const primero = leer_('movimientos').filter(m => m.cuenta === cuenta).map(m => dia_(m.fecha).slice(0, 7)).sort()[0] || mes;
     s.desde = d.anteriores && primero < mes ? primero : mes;
     // Los meses ya cobrados no cambian. El de ahora sí, salvo que se haya escrito a mano.
-    Object.keys(i.meses).forEach(k => { if (k < s.desde || (k === mes && !i.meses[k].manual)) delete i.meses[k]; });
+    Object.keys(i.meses).forEach(k => { if (k < s.desde || (k === mes && !i.meses[k].manual && !i.meses[k].propio)) delete i.meses[k]; });
     i.sueldo = s;
   }
   guardarIngresos_(cuenta, i);
+  aplicarSueldo_();
   if (!d.quitar) await actualizarDolar_(cuenta);
   recategorizar_(cuenta);
   return apiEstado(d.mes);
@@ -979,9 +1016,15 @@ function apiSueldoMes(d) {
   if (!i.sueldo || !/^\d{4}-\d{2}$/.test(d.cual || '')) throw new Error('No encontré ese mes.');
   const r = i.meses[d.cual] || { monto: i.sueldo.monto, reembolso: i.sueldo.reembolso };
   if (!(recibido > r.reembolso)) throw new Error('Lo que recibes tiene que ser más que el reintegro.');
-  if (!(valor > 1)) throw new Error('Escribe a cuánto estaba el dólar, en pesos.');
-  i.meses[d.cual] = { monto: Math.max(r.monto, redondear_(recibido - r.reembolso)), reembolso: r.reembolso, recibido: recibido, valor: valor, fecha: dia_(ahora_()), fija: true, manual: true };
+  const mismoValor = r.valor && (d.valor === '' || valor === r.valor);
+  if (!mismoValor && !(valor > 1)) throw new Error('Escribe a cuánto estaba el dólar, en pesos.');
+  // Sin comisión, lo que llega es el sueldo de ese mes. Con comisión, el sueldo oficial sigue siendo el mismo.
+  const neto = redondear_(recibido - r.reembolso), sinComision = i.sueldo.recibido >= i.sueldo.monto + i.sueldo.reembolso - 0.005;
+  // "propio": el monto lo escribió la persona. Si no tocó el dólar, su valor se sigue buscando solo.
+  i.meses[d.cual] = Object.assign({}, r, { monto: sinComision ? neto : Math.max(r.monto, neto), recibido: recibido, propio: true },
+    mismoValor ? {} : { valor: valor, fecha: dia_(ahora_()), fija: true, manual: true });
   guardarIngresos_(cuenta, i);
+  aplicarSueldo_();
   return apiEstado(d.mes);
 }
 
@@ -1022,7 +1065,8 @@ function apiEstado(mes) {
     acumulado: dias_(periodo.desde, periodo.hasta) <= 62 ? acumulado_(movs, periodo, hoy) : null,
     porMes: dias_(periodo.desde, periodo.hasta) > 62 ? porMes_(delMes) : [],
     ingresos: estadoIngresos_(cuenta, movs, delMes, hoy),
-    personas: personas.filter(p => !p.oculta).map(p => Object.assign({ parte: parte_(p) }, p)),
+    personas: personas.filter(p => !p.oculta).map(p => Object.assign({ parte: parte_(p) }, p, { miMoneda: monedas_(p)[0], suMoneda: monedas_(p)[1] })),
+    miSueldo: miSueldo_(), cambio: cambio_(),
     movimientos: delMes.sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).map(m => ({
       clave: m.clave, dia: dia_(m.fecha), tipo: m.tipo, monto: m.monto, moneda: m.moneda, nombre: nombre_(m, reglas),
       categoria: m.categoria, origen: m.origen, estado: m.estado, leyendo: m.detalle === 'falta', recordable: !!llave_(m), calculado: !!m.calculado, ajeno: !!m.ajeno, aMano: m.fuente === 'mano', medio: m.medio || '', unido: !!m.mano,
