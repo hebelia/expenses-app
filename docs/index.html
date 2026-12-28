@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.mercadopago.com https://dolarapi.com https://api.argentinadatos.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.mercadopago.com https://dolarapi.com https://api.argentinadatos.com https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="fuentes/fuentes.css">
 <title>Mis gastos</title>
 <meta name="theme-color" content="#f8fafd">
@@ -131,6 +131,7 @@ button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 <div id="brindis" role="status" hidden></div>
 <script src="puente.js"></script>
 <script src="nucleo.js"></script>
+<script src="union.js"></script>
 <script src="iconos.js"></script>
 <script src="dibujos.js"></script>
 <script>
@@ -167,7 +168,7 @@ oscuroMovil.addEventListener('change', () => ponerTema(E ? E.ajustes.tema : 'aut
 let E = null, vista = 'resumen', busca = '', ronda = 0, ultimoTotal = 0, saltadas = [], elegida = '', reparto = '', persona = null, moneda = 'ARS', ocupada = false;
 
 // Llama a las funciones de nucleo.js.
-const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta };
+const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiInvitar, apiUnirse, apiSeparar };
 const pedir = async (fn, dato) => API[fn](dato);
 async function hacer(fn, dato, mensaje) {
   if (ocupada) return false;
@@ -180,6 +181,7 @@ async function hacer(fn, dato, mensaje) {
     elegida = reparto = '';
     pintar();
     if (mensaje) brindis(mensaje);
+    ponerAlDia(1500);
     return true;
   } catch (e) {
     brindis(e.message || 'No se pudo. Prueba otra vez.');
@@ -203,12 +205,13 @@ function autoReparto(tipo, categoria) {
   const p = tipo === 'sale' && E.personas.find(x => x.categorias.includes(categoria));
   return p ? 'persona:' + p.id : 'todo';
 }
+const unido = id => E.union.estado === 'unido' && E.union.persona === id;
 function repartoHtml(tipo, actual, monto) {
   const sale = tipo === 'sale';
   if (!sale && !E.personas.length) return '';
   const boton = (v, t) => `<button data-rep="${esc(v)}" aria-pressed="${actual === v}"><span>${esc(t)}</span></button>`;
   return `<p style="margin-top:20px"><b>${sale ? '¿Cuánto pagas tú al final?' : '¿Te devolvieron su parte?'}</b></p>
-    <div class="chips" id="reparto" role="group" style="margin-top:6px">${boton('todo', sale ? 'Todo' : 'No')}${E.personas.map(p => boton((sale ? 'persona:' : 'devuelve:') + p.id, sale ? `Con ${p.nombre}: ${porciento(p.parte)}` : `Sí, ${p.nombre}`)).join('')}${sale && monto !== undefined ? boton('monto', 'Otro monto') : ''}</div>
+    <div class="chips" id="reparto" role="group" style="margin-top:6px">${boton('todo', sale ? 'Todo' : 'No')}${E.personas.map(p => boton((sale ? 'persona:' : 'devuelve:') + p.id, sale ? `Con ${p.nombre}: ${porciento(p.parte)}` : `Sí, ${p.nombre}`)).join('')}${sale ? E.personas.filter(p => unido(p.id)).map(p => boton('devuelve:' + p.id, `Es mi parte para ${p.nombre}`)).join('') : ''}${sale && monto !== undefined ? boton('monto', 'Otro monto') : ''}</div>
     ${sale && monto !== undefined ? `<div id="cajamonto" ${actual === 'monto' ? '' : 'hidden'}><label for="mimonto">Tu parte, en pesos</label><input type="number" id="mimonto" inputmode="decimal" min="0" value="${actual === 'monto' ? monto : ''}" style="margin-bottom:14px"></div>` : ''}
     ${sale && !E.personas.length ? '<button class="plano" data-persona="" style="margin-top:0">Agregar a alguien con quien compartes gastos</button>' : ''}`;
 }
@@ -222,18 +225,74 @@ function cuentaPersona() {
   $('pfij').hidden = r !== 'fijo';
   $('pres').textContent = parte >= 0 && parte <= 1 ? `De cada $1.000, tú pagas ${pesos(parte * 1000)} y ${$('pnombre').value.trim() || 'la otra persona'} ${pesos(1000 - Math.round(parte * 1000))}.` : 'Completa los datos para ver el reparto.';
 }
+// Unir este móvil con el de la otra persona.
+const hora = f => new Date(f).toLocaleString('es-AR', { weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false });
+function bloqueUnion(p) {
+  const u = E.union, falla = u.error ? `<p class="nota mal">${esc(u.error)}</p>` : '';
+  if (u.estado === 'no') return `${u.separada ? '<p class="nota">Los móviles se separaron. Lo ya dividido queda aquí.</p>' : ''}<button class="aviso" data-invitar="${esc(p.id)}" style="margin:0 0 12px">${ms('link')}<span>Unir con el móvil de ${esc(p.nombre)}</span>${ms('arrow_forward')}</button>`;
+  if (u.persona !== p.id) return '';
+  if (u.estado === 'esperando') return `<div class="nota" style="margin:0 0 12px"><b>Esperando a ${esc(p.nombre)}</b><br>${u.vence && new Date(u.vence) > new Date() ? 'La invitación vence el ' + esc(hora(u.vence)) + '.' : 'La invitación venció.'}<button class="plano" data-invitar="${esc(p.id)}">Mandar otra invitación</button><button class="plano" id="separar" style="margin:0">Cancelar</button></div>${falla}`;
+  return `<p class="nota" style="margin:0 0 12px">Unido con el móvil de ${esc(p.nombre)}.${u.ultima ? ' Al día: ' + esc(hora(u.ultima)) + '.' : ''}</p>${falla}`;
+}
+let unirPersona = '';
+function abrirInvitar(id) {
+  unirPersona = id;
+  if (E.union.estado === 'esperando') return invitar({ persona: id });
+  const p = E.personas.find(x => x.id === id);
+  abrir(`<h2 style="margin-top:0">Unir con ${esc(p.nombre)}</h2><p class="suave">Copia estos dos datos de tu proyecto de Supabase, en el botón Connect.</p>
+    <label for="uref" style="display:block;margin-top:14px">Project URL</label><input type="text" id="uref" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://….supabase.co">
+    <label for="ullave" style="display:block;margin-top:14px">Publishable key</label><input type="text" id="ullave" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sb_publishable_…">
+    <label for="unombre" style="display:block;margin-top:14px">Tu nombre, como lo verá ${esc(p.nombre)}</label><input type="text" id="unombre" maxlength="40" autocomplete="off">
+    <p class="nota">Solo salen, cifrados, los gastos que compartes con ${esc(p.nombre)} y tu ingreso. Lo demás queda en tu móvil.</p>
+    <button class="boton" id="invitar" style="margin-top:14px">Crear invitación</button>${cerrar}`);
+}
+let invitacion = '';
+async function invitar(d) {
+  if (!await hacer('apiInvitar', { ...d, mes: E.mes })) return;
+  invitacion = E.invitacion;
+  const p = E.personas.find(x => x.id === d.persona);
+  abrir(`<h2 style="margin-top:0">Invitación lista</h2><p>Mándasela solo a ${esc(p.nombre)}. En su app: <b>Compartido → Tengo una invitación</b>.</p>
+    <p class="nota" id="textoinv" style="overflow-wrap:anywhere;max-height:120px;overflow:auto;-webkit-user-select:text;user-select:text">${esc(invitacion)}</p>
+    <p class="suave" style="margin:10px 0 14px">Sirve una sola vez y vence en 24 horas.</p><button class="boton" id="mandar">Mandar</button>${cerrar}`);
+}
+function abrirUnirse() {
+  abrir(`<h2 style="margin-top:0">Tengo una invitación</h2>
+    <label for="jinv">Pégala aquí</label><input type="text" id="jinv" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MG1.…">
+    <label for="jnombre" style="display:block;margin-top:14px">Tu nombre</label><input type="text" id="jnombre" maxlength="40" autocomplete="off">
+    <label for="jingreso" style="display:block;margin-top:14px">Cuánto ganas por mes, en pesos</label><input type="number" id="jingreso" inputmode="decimal" min="0">
+    <p class="nota" id="jquien">Tu ingreso solo sirve para calcular cuánto paga cada uno. Lo ve quien te invitó y solo tú lo cambias.</p>
+    <button class="boton" id="unirme" style="margin-top:14px">Unirme</button>${cerrar}`);
+}
+function quienInvita() {
+  let t = 'Tu ingreso solo sirve para calcular cuánto paga cada uno. Lo ve quien te invitó y solo tú lo cambias.';
+  try { const i = leerInvitacion_($('jinv').value); t = `Te invita ${i.nombre}. Verá tu ingreso y los gastos que marques como compartidos. Los demás no salen de tu móvil.`; } catch (e) { /* todavía no está completa */ }
+  $('jquien').textContent = t;
+}
+// Sube y trae lo compartido sin interrumpir lo que la persona está haciendo.
+let turnoUnion = 0;
+function ponerAlDia(espera) {
+  clearTimeout(turnoUnion);
+  if (E.union.estado === 'no' || E.ajustes.ejemplo) return;
+  turnoUnion = setTimeout(() => sincronizarUnion_().then(() => {
+    const escribiendo = $('hoja').open || elegida || /^(INPUT)$/.test(document.activeElement.tagName);
+    if (escribiendo || ocupada) return;
+    E = apiEstado(E.mes);
+    if (vista === 'compartido' || vista === 'resumen') pintar();
+  }), espera);
+}
+setInterval(() => { if (E && vista === 'compartido' && document.visibilityState === 'visible') ponerAlDia(0); }, 60e3);
 function abrirPersona(id) {
   const p = E.personas.find(x => x.id === id) || {};
   persona = { id: p.id || '', regla: p.regla || 'ingresos', categorias: (p.categorias || []).slice() };
   const num = (i, t, v) => `<div><label for="${i}">${t}</label><input type="number" id="${i}" inputmode="decimal" min="0" value="${v || v === 0 ? v : ''}"></div>`;
-  abrir(`<h2 style="margin-top:0">${p.id ? esc(p.nombre) : 'Nueva persona'}</h2><label for="pnombre">Nombre</label><input type="text" id="pnombre" maxlength="40" autocomplete="off" value="${esc(p.nombre)}">
+  abrir(`<h2 style="margin-top:0">${p.id ? esc(p.nombre) : 'Nueva persona'}</h2><label for="pnombre">Nombre</label><input type="text" id="pnombre" maxlength="40" autocomplete="off" value="${esc(p.nombre)}" ${unido(p.id) ? 'disabled' : ''}>
     <p style="margin-top:20px"><b>¿Cómo dividen?</b></p><div class="chips" id="preglas" style="margin-top:6px">${REGLAS.map(([v, t]) => `<button data-regla="${v}" aria-pressed="${v === persona.regla}"><span>${t}</span></button>`).join('')}</div>
-    <div id="ping" class="dos">${num('pmio', 'Tus ingresos', p.miIngreso || '')}${num('psuyo', 'Sus ingresos', p.suIngreso || '')}</div>
+    <div id="ping" class="dos">${num('pmio', 'Tus ingresos', p.miIngreso || '')}${unido(p.id) ? `<div><label for="psuyo">Sus ingresos</label><input type="number" id="psuyo" value="${p.suIngreso || ''}" disabled></div>` : num('psuyo', 'Sus ingresos', p.suIngreso || '')}</div>${unido(p.id) ? `<p class="suave" style="margin-top:8px">Su ingreso lo cambia ${esc(p.nombre)} desde su móvil. Si cambias cómo dividen, cambia en los dos.</p>` : ''}
     <div id="pfij">${num('pfijo', 'Tu porcentaje', p.regla === 'fijo' ? p.miPorcentaje : '')}</div>
     <p class="nota" id="pres"></p>
     <p style="margin-top:20px"><b>Compartir siempre</b></p><p class="suave">Estos gastos se dividen solos, desde este mes.</p>
     <div class="chips" id="pcats" style="margin-top:6px">${E.categorias.filter(c => c.clase === 'gasto').map(c => `<button data-pcat="${c.id}" aria-pressed="${persona.categorias.includes(c.id)}"><span>${ms(DIBUJOS[c.id][0])}${esc(c.nombre)}</span></button>`).join('')}</div>
-    <button class="boton" id="pguardar">Guardar</button>${p.id ? '<button class="plano" id="pquitar">Dejar de compartir</button>' : ''}${cerrar}`);
+    <button class="boton" id="pguardar">Guardar</button>${unido(p.id) ? '<button class="plano" id="separar">Separar los móviles</button>' : p.id ? '<button class="plano" id="pquitar">Dejar de compartir</button>' : ''}${cerrar}`);
   cuentaPersona();
 }
 
@@ -323,7 +382,7 @@ function leyenda(cuando, v, w) {
 }
 const ancho = new ResizeObserver(() => dibujarLinea());
 
-const filaMov = m => `<button class="fila ${m.tipo === 'entra' ? 'entra' : ''} ${m.estado === 'devuelto' ? 'tachado' : ''}" ${m.calculado ? `data-sueldomes="${esc(m.clave.slice(2))}"` : `data-mov="${esc(m.clave)}"`}>${ico(m.categoria)}<b>${esc(m.nombre)}</b><span class="n">${m.tipo === 'entra' ? '+' : ''}${pesos(m.monto, m.moneda)}</span><span class="bajo">${m.estado === 'devuelto' ? 'Devuelto, no suma' : m.leyendo ? 'Buscando detalles…' : m.calculado ? 'Calculado con el dólar cripto' : esc(m.reparto && m.reparto.devuelve ? m.con + ' te devolvió su parte' : cat(m.categoria).nombre)}${m.estado === 'ok' && m.miMonto < m.monto ? ' · Tu parte ' + pesos(m.miMonto, m.moneda) : ''}</span></button>`;
+const filaMov = m => `<button class="fila ${m.tipo === 'entra' ? 'entra' : ''} ${m.estado === 'devuelto' ? 'tachado' : ''}" ${m.ajeno ? 'disabled style="opacity:1;cursor:default"' : m.calculado ? `data-sueldomes="${esc(m.clave.slice(2))}"` : `data-mov="${esc(m.clave)}"`}>${ico(m.categoria)}<b>${esc(m.nombre)}</b><span class="n">${m.tipo === 'entra' ? '+' : ''}${pesos(m.monto, m.moneda)}</span><span class="bajo">${m.estado === 'devuelto' ? 'Devuelto, no suma' : m.leyendo ? 'Buscando detalles…' : m.calculado ? 'Calculado con el dólar cripto' : esc(m.ajeno ? 'Pagó ' + m.con : m.reparto && m.reparto.devuelve ? (m.tipo === 'entra' ? m.con + ' te devolvió su parte' : 'Le pagaste tu parte a ' + m.con) : cat(m.categoria).nombre)}${m.estado === 'ok' && m.miMonto < m.monto ? ' · Tu parte ' + pesos(m.miMonto, m.moneda) : ''}</span></button>`;
 function porDias(l) {
   const dias = [];
   l.forEach(m => { if (!dias.length || dias[dias.length - 1][0] !== m.dia) dias.push([m.dia, []]); dias[dias.length - 1][1].push(m); });
@@ -408,14 +467,14 @@ const VISTAS = {
   },
   compartido() {
     const l = E.movimientos.filter(m => m.estado === 'ok' && m.reparto && (m.reparto.persona || m.miMonto < m.monto));
-    if (!E.personas.length && !l.length) return `<main class="fin"><div style="display:flex">${Dibujos.moni('feliz', 130)}${Dibujos.moni('saluda', 130)}</div><h1 style="padding:0">Gastos compartidos</h1><p>Agrega a tu pareja, familia o amigos y elige cómo dividen. Yo calculo cuánto pagas tú de verdad.</p><button class="boton" data-persona="">Agregar persona</button><p class="nota">Todo gasto es privado hasta que lo marques como compartido.</p></main>`;
+    if (!E.personas.length && !l.length) return `<main class="fin"><div style="display:flex">${Dibujos.moni('feliz', 130)}${Dibujos.moni('saluda', 130)}</div><h1 style="padding:0">Gastos compartidos</h1><p>Agrega a tu pareja, familia o amigos y elige cómo dividen. Yo calculo cuánto pagas tú de verdad.</p><button class="boton" data-persona="">Agregar persona</button><button class="plano" id="tengo">Tengo una invitación</button><p class="nota">Todo gasto es privado hasta que lo marques como compartido.</p></main>`;
     return `<main><h1>Compartido</h1>${barraPeriodo()}
-    ${E.personas.map(p => { const c = E.compartido.find(x => x.id === p.id) || { total: 0, miParte: 0, suParte: 0, devolvio: 0 }; return `<section class="total" style="margin-bottom:12px;background:#7627bb;color:#fff"><span class="adorno" style="width:130px;height:130px;right:-34px;top:-44px;color:#d01884">${Dibujos.forma(2)}</span><p>Con ${esc(p.nombre)}</p><p class="grande" style="font-size:38px">${pesos(c.total)}</p>
+    ${E.personas.map(p => { const c = E.compartido.find(x => x.id === p.id) || { total: 0, miParte: 0, suParte: 0, devolvio: 0, devolvi: 0, saldo: 0 }; return `<section class="total" style="margin-bottom:12px;background:#7627bb;color:#fff"><span class="adorno" style="width:130px;height:130px;right:-34px;top:-44px;color:#d01884">${Dibujos.forma(2)}</span><p>Con ${esc(p.nombre)}</p><p class="grande" style="font-size:38px">${pesos(c.total)}</p>
       <div class="partes" aria-hidden="true"><span style="flex:${p.parte}">${porciento(p.parte)}</span><span style="flex:${1 - p.parte}">${porciento(1 - p.parte)}</span></div>
-      <div class="par"><p>Tu parte<b>${pesos(c.miParte)}</b></p><p>Su parte<b>${pesos(c.suParte)}</b></p></div>${c.devolvio ? `<p style="margin-top:12px;font-size:14px">Ya te devolvió ${pesos(c.devolvio)}.</p>` : ''}
-      <button class="plano" data-persona="${esc(p.id)}" style="color:inherit;margin:8px 0 -12px;text-decoration:underline">Cambiar cómo dividimos</button></section>`; }).join('')}
+      <div class="par"><p>Tu parte<b>${pesos(c.miParte)}</b></p><p>Su parte<b>${pesos(c.suParte)}</b></p></div>${c.devolvio ? `<p style="margin-top:12px;font-size:14px">Ya te devolvió ${pesos(c.devolvio)}.</p>` : ''}${c.devolvi ? `<p style="margin-top:12px;font-size:14px">Ya le pagaste ${pesos(c.devolvi)}.</p>` : ''}${unido(p.id) ? `<p style="margin-top:12px"><b>${Math.abs(c.saldo) < 1 ? 'Están a mano.' : c.saldo > 0 ? `${esc(p.nombre)} te debe ${pesos(c.saldo)}` : `Le debes ${pesos(-c.saldo)}`}</b></p>` : ''}
+      <button class="plano" data-persona="${esc(p.id)}" style="color:inherit;margin:8px 0 -12px;text-decoration:underline">Cambiar cómo dividimos</button></section>${bloqueUnion(p)}`; }).join('')}
     ${porDias(l) || '<p class="suave" style="padding:12px 4px">No compartiste gastos en estas fechas. Para compartir uno, tócalo en Actividad.</p>'}
-    <button class="plano" data-persona="">Agregar persona</button><p class="nota">Aquí solo está lo que marcaste como compartido. Lo demás es privado.</p></main>`;
+    <button class="plano" data-persona="">Agregar persona</button>${E.union.estado === 'no' ? '<button class="plano" id="tengo">Tengo una invitación</button>' : ''}<p class="nota">Aquí solo está lo que marcaste como compartido. Lo demás es privado.</p></main>`;
   },
   ingresos() {
     const g = E.ingresos, s = g.sueldo, mes = E.periodo.tipo === 'mes' && g.meses.find(m => m.mes === E.mes), entran = E.movimientos.filter(m => m.tipo === 'entra');
@@ -553,6 +612,13 @@ document.addEventListener('click', ev => {
     b.setAttribute('aria-pressed', i < 0);
   }
   else if (b.id === 'pguardar') hacer('apiPersona', { ...persona, nombre: $('pnombre').value, miIngreso: $('pmio').value, suIngreso: $('psuyo').value, miPorcentaje: $('pfijo').value, mes: E.mes }, 'Guardado');
+  else if (d.invitar) abrirInvitar(d.invitar);
+  else if (b.id === 'invitar') invitar({ persona: unirPersona, ref: $('uref').value, llave: $('ullave').value, miNombre: $('unombre').value });
+  else if (b.id === 'mandar') Movil.compartir(invitacion);
+  else if (b.id === 'tengo') abrirUnirse();
+  else if (b.id === 'unirme') hacer('apiUnirse', { invitacion: $('jinv').value, miNombre: $('jnombre').value, miIngreso: $('jingreso').value, mes: E.mes }, '¡Móviles unidos!').then(bien => { if (bien) Dibujos.confeti(); });
+  else if (b.id === 'separar') abrir(`<h2 style="margin-top:0">¿Separar los móviles?</h2><p style="margin-bottom:16px">Se borra todo de la base compartida, para los dos. Lo que ya dividieron queda en cada móvil.</p><button class="boton" id="separarsi">Sí, separar</button>${cerrar}`);
+  else if (b.id === 'separarsi') hacer('apiSeparar', { mes: E.mes }, 'Separados');
   else if (b.id === 'pquitar') hacer('apiPersona', { id: persona.id, quitar: true, mes: E.mes }, 'Lo ya dividido no cambia');
   else if ((b.id === 'responder' || b.id === 'guardar') && reparto === 'monto' && $('mimonto').value === '') brindis('Escribe cuánto pagas tú.');
   else if (b.id === 'responder' || b.id === 'guardar') hacer('apiCategorizar', { clave: d.clave, categoria: elegida, nombre: $('nombre').value, reparto: leerReparto(), recordar: !!($('recordar') && $('recordar').checked), todas: !!($('todas') && $('todas').checked), mes: E.mes }, b.id === 'guardar' ? 'Guardado' : '').then(bien => {
@@ -593,6 +659,7 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('input', ev => {
   if (/^p(nombre|mio|suyo|fijo)$/.test(ev.target.id)) cuentaPersona();
+  if (ev.target.id === 'jinv') quienInvita();
   if (/^s(monto|reem|reci)$/.test(ev.target.id)) cuentaSueldo();
   if (ev.target.id !== 'busca') return;
   busca = ev.target.value;

@@ -86,6 +86,15 @@ const Movil = (function () {
       if (dia && !/^20\d\d-\d\d-\d\d$/.test(dia)) return listo(403, '');
       traer(listo, dia ? 'https://api.argentinadatos.com/v1/cotizaciones/dolares/cripto/' + dia.replace(/-/g, '/') : 'https://dolarapi.com/v1/dolares/cripto', {}, 20e3);
     },
+    // La base compartida de Supabase. Todo lo personal ya va cifrado.
+    nube(listo, ref, llave, funcion, cuerpo) {
+      if (!/^[a-z0-9]{20}$/.test(ref) || !/^mg_[a-z]{4,10}$/.test(funcion) || !/^[\w.-]+$/.test(llave)) return listo(403, '');
+      traer(listo, `https://${ref}.supabase.co/rest/v1/rpc/${funcion}`, { method: 'POST', headers: { apikey: llave, 'Content-Type': 'application/json' }, body: cuerpo, redirect: 'error' }, 30e3);
+    },
+    compartir(texto) {
+      if (navigator.share) navigator.share({ text: texto }).catch(() => {});
+      else navigator.clipboard.writeText(texto).catch(() => {});
+    },
     elegirArchivo() {
       const i = document.createElement('input');
       i.type = 'file';

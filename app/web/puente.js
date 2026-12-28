@@ -16,13 +16,19 @@ const Movil = (function () {
       esperando[id] = listo;
       Nativo.cotizar(id, dia);
     },
+    // La base compartida de Supabase. Todo lo personal ya va cifrado.
+    nube(listo, ref, llave, funcion, cuerpo) {
+      const id = ++ultimo;
+      esperando[id] = listo;
+      Nativo.nube(id, ref, llave, funcion, cuerpo);
+    },
     pedir(listo, ruta, cuerpo, claveNueva) {
       const id = ++ultimo;
       esperando[id] = listo;
       Nativo.pedir(id, ruta, cuerpo, claveNueva);
     },
   };
-  ['leer', 'guardar', 'hayClave', 'guardarClave', 'borrarClave', 'avisar', 'permisoAvisos', 'pedirPermisoAvisos', 'programar', 'version', 'buscarVersion', 'actualizar', 'elegirArchivo', 'terminar', 'abrir', 'tema']
+  ['leer', 'guardar', 'hayClave', 'guardarClave', 'borrarClave', 'avisar', 'permisoAvisos', 'pedirPermisoAvisos', 'programar', 'version', 'buscarVersion', 'actualizar', 'elegirArchivo', 'compartir', 'terminar', 'abrir', 'tema']
     .forEach(f => { m[f] = (...a) => Nativo[f](...a); });
   return m;
 })();

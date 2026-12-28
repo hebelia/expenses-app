@@ -6,7 +6,7 @@ const cambiar = (s, a, b) => { if (s.split(a).length !== 2) throw new Error('No 
 fs.mkdirSync(path.join(salida, 'fuentes'), { recursive: true });
 let h = fs.readFileSync(aqui('../web/index.html'), 'utf8');
 h = cambiar(h, 'width=device-width, initial-scale=1', 'width=device-width, initial-scale=1, viewport-fit=cover');
-h = cambiar(h, "font-src 'self' data:", "font-src 'self' data:; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.mercadopago.com https://dolarapi.com https://api.argentinadatos.com; base-uri 'none'; form-action 'none'");
+h = cambiar(h, "font-src 'self' data:", "font-src 'self' data:; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.mercadopago.com https://dolarapi.com https://api.argentinadatos.com https://*.supabase.co; base-uri 'none'; form-action 'none'");
 h = cambiar(h, '<title>Mis gastos</title>', `<title>Mis gastos</title>
 <meta name="theme-color" content="#f8fafd">
 <meta name="robots" content="noindex">
@@ -22,7 +22,7 @@ dialog{padding-bottom:calc(24px + env(safe-area-inset-bottom))!important}
 button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 </style>`);
 fs.writeFileSync(path.join(salida, 'index.html'), h);
-const partes = ['nucleo.js', 'iconos.js', 'dibujos.js'].map(f => ['../web/' + f, f])
+const partes = ['nucleo.js', 'union.js', 'iconos.js', 'dibujos.js'].map(f => ['../web/' + f, f])
   .concat(fs.readdirSync(aqui('../web/fuentes')).map(f => ['../web/fuentes/' + f, 'fuentes/' + f]))
   .concat(['puente.js', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png'].map(f => [f, f]));
 partes.forEach(([de, a]) => fs.copyFileSync(aqui(de), path.join(salida, a)));

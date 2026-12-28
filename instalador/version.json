@@ -1,7 +1,7 @@
 {
-  "codigo": 4,
-  "nombre": "1.0-beta4",
-  "archivo": "mis-gastos-1.0-beta4.apk",
-  "sha256": "fc7310d73bf3b3ff983243c83ffb5bc55f619c42ee65736ccd022a3032135603",
-  "novedades": "Nueva pestaña Ingresos: tu sueldo en dólares pasado a pesos, tu ahorro y una meta."
+  "codigo": 5,
+  "nombre": "1.0-beta5",
+  "archivo": "mis-gastos-1.0-beta5.apk",
+  "sha256": "cea9f9ac6053f7301ec4025c63aa8ce78fab7ace4f8c62753247ff382b2e6a64",
+  "novedades": "Une tu móvil con el de otra persona con un código, y vean juntos lo que comparten."
 }

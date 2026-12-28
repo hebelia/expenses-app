@@ -11,6 +11,7 @@ h = cambiar(h, '<link rel="stylesheet" href="fuentes/fuentes.css">', `<style>${c
 h = cambiar(h, '<title>Mis gastos</title>', '<title>Demo de Mis gastos</title>\n<meta name="claude:search" content="Demo de una app móvil de gastos personales con datos inventados, con estética Material Design. Muestra gastos por categoría, consejos, preguntas para categorizar pagos y reparto de gastos con otra persona. Expense tracker demo.">');
 h = cambiar(h, '<script src="puente.js"></script>', `<script>\n${leer('movil-falso.js')}\nconst Movil = crearMovilFalso(() => [0, '']);\nMovil.guardar('ajustes', '{"VER_EJEMPLO":"si"}');\n</script>`);
 h = cambiar(h, '<script src="nucleo.js"></script>', `<script>\n${leer('../web/nucleo.js')}</script>`);
+h = cambiar(h, '<script src="union.js"></script>', `<script>\n${leer('../web/union.js')}</script>`);
 h = cambiar(h, '<script src="iconos.js"></script>', `<script>\n${leer('../web/iconos.js')}</script>`);
 h = cambiar(h, '<script src="dibujos.js"></script>', `<script>\n${leer('../web/dibujos.js')}</script>`);
 // La demo no pide claves.

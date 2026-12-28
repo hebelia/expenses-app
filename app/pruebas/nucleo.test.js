@@ -7,7 +7,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { crearMovilFalso } = require('./movil-falso.js');
 
-const codigo = fs.readFileSync(path.join(__dirname, '../web/nucleo.js'), 'utf8');
+const codigo = ['nucleo.js', 'union.js'].map(f => fs.readFileSync(path.join(__dirname, '../web', f), 'utf8')).join('\n');
 const TOKEN = 'APP_USR-' + '0'.repeat(50);
 const resp = (codigo, cuerpo) => [codigo, cuerpo];
 

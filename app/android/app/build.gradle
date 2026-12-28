@@ -12,8 +12,8 @@ android {
         applicationId 'ar.misgastos.app'
         minSdk 26
         targetSdk 36
-        versionCode((findProperty('codigo') ?: '4') as int)
-        versionName findProperty('nombre') ?: '1.0-beta4'
+        versionCode((findProperty('codigo') ?: '5') as int)
+        versionName findProperty('nombre') ?: '1.0-beta5'
         // Carpeta en línea con version.json y los instaladores. Termina en "/". Vacía = no busca versiones.
         resValue 'string', 'origen_versiones', findProperty('origenVersiones') ?: 'https://raw.githubusercontent.com/hebelia/expenses-app/main/instalador/'
         testInstrumentationRunner 'android.app.Instrumentation'

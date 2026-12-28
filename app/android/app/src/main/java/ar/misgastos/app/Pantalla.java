@@ -138,6 +138,12 @@ public class Pantalla extends Activity {
 
             @Override
             @JavascriptInterface
+            public void compartir(String texto) {
+                startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto), null));
+            }
+
+            @Override
+            @JavascriptInterface
             public void tema(boolean oscuro) {
                 runOnUiThread(() -> pintarBarras(oscuro));
             }

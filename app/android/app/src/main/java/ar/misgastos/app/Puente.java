@@ -130,6 +130,14 @@ class Puente {
         });
     }
 
+    @JavascriptInterface
+    public void nube(int id, String ref, String llave, String funcion, String cuerpo) {
+        RED.execute(() -> {
+            MercadoPago.Respuesta r = Nube.pedir(ref, llave, funcion, cuerpo);
+            llamar("puenteResponder(" + id + "," + r.codigo + "," + JSONObject.quote(r.texto) + ")");
+        });
+    }
+
     /** Dólar cripto de un día, o el de ahora si "dia" está vacío. */
     @JavascriptInterface
     public void cotizar(int id, String dia) {
@@ -191,6 +199,9 @@ class Puente {
 
     @JavascriptInterface
     public void elegirArchivo() {}
+
+    @JavascriptInterface
+    public void compartir(String texto) {}
 
     @JavascriptInterface
     public void terminar() {}

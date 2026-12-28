@@ -1,6 +1,6 @@
 // Guarda las pantallas para abrir sin conexión. Con conexión usa siempre la versión más nueva.
 const CAJA = 'mis-gastos';
-const ARCHIVOS = ["./","nucleo.js","iconos.js","dibujos.js","fuentes/LICENCIA-GoogleSansFlex.txt","fuentes/LICENCIA-MaterialSymbols.txt","fuentes/fuentes.css","fuentes/iconos.woff2","fuentes/titulos.woff2","puente.js","manifest.webmanifest","icono-180.png","icono-192.png","icono-512.png"];
+const ARCHIVOS = ["./","nucleo.js","union.js","iconos.js","dibujos.js","fuentes/LICENCIA-GoogleSansFlex.txt","fuentes/LICENCIA-MaterialSymbols.txt","fuentes/fuentes.css","fuentes/iconos.woff2","fuentes/titulos.woff2","puente.js","manifest.webmanifest","icono-180.png","icono-192.png","icono-512.png"];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CAJA).then(c => c.addAll(ARCHIVOS.map(a => new Request(a, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
