@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Prepara una versión para publicar: copia el instalador firmado y actualiza version.json y el enlace del README.
+# No borres los instaladores anteriores: un móvil puede haber encontrado esa versión y descargarla más tarde.
 # Uso: ./publicar.sh <app-release.apk> "Qué cambió, en una frase"
 set -euo pipefail
 cd "$(dirname "$0")"
