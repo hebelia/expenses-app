@@ -28,7 +28,7 @@ const Movil = (function () {
       Nativo.pedir(id, ruta, cuerpo, claveNueva);
     },
   };
-  ['leer', 'guardar', 'hayClave', 'guardarClave', 'borrarClave', 'avisar', 'permisoAvisos', 'pedirPermisoAvisos', 'programar', 'version', 'buscarVersion', 'actualizar', 'elegirArchivo', 'compartir', 'terminar', 'abrir', 'tema']
+  ['leer', 'guardar', 'hayClave', 'guardarClave', 'borrarClave', 'avisar', 'permisoAvisos', 'pedirPermisoAvisos', 'programar', 'version', 'buscarVersion', 'actualizar', 'ajustesDelMovil', 'elegirArchivo', 'compartir', 'terminar', 'abrir', 'tema']
     .forEach(f => { m[f] = (...a) => Nativo[f](...a); });
   return m;
 })();

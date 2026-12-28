@@ -31,7 +31,7 @@ async function movil(yo, pagos, sinMp) {
     return [p.cuerpo ? 201 : 404, '{}'];
   });
   const reloj = { t: '2026-12-27T15:00:00Z' };
-  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, apiAjustes, apiMano, apiSueldo, apiSueldoMes, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
+  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, apiAjustes, apiMano, apiManoBorrar, apiPago, apiPartir, apiDistintos, apiSueldo, apiSueldoMes, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
   a.conectar = async () => { await a.apiGuardarClave('APP_USR-' + String(yo).repeat(20)); await a.sincronizar(); };
   if (sinMp) a.apiAjustes({ sinMp: true }); else await a.conectar();
   return Object.assign(a, { g, reloj, pagos });
@@ -233,4 +233,47 @@ test('uno gana en dólares y el otro en pesos: se comparan con el dólar cripto'
   await b.apiUnirse({ invitacion, miNombre: 'Beto', miIngreso: '500000', miMoneda: 'ARS' });
   await a.sincronizarUnion_();
   assert.deepEqual([a.apiEstado().personas[0].parte, b.apiEstado().personas[0].parte], [0.75, 0.25]);
+});
+
+test('quién pagó, los pagos y las deudas cuadran en los dos móviles, los anote quien los anote', { skip: salta }, async () => {
+  const { a, b, persona } = await unidos();
+  const alDia = async () => { await a.sincronizarUnion_(); await b.sincronizarUnion_(); await a.sincronizarUnion_(); };
+  const enB = b.apiEstado().personas[0].id;
+  const saldos = () => [a.apiEstado().saldos[persona] || 0, b.apiEstado().saldos[enB] || 0];
+  await alDia();
+  assert.deepEqual(saldos(), [2500, -2500]);
+  // Ana anota algo que pagó Beto con Mercado Pago: en el móvil de Beto no se repite.
+  a.apiMano({ monto: 4000, dia: '2026-12-21', nombre: 'Remedios', categoria: 'salud', quien: persona, reparto: 'persona:' + persona });
+  await alDia();
+  assert.deepEqual(saldos(), [-500, 500]);
+  let e = b.apiEstado();
+  assert.equal(e.sale, 900 + 2500 + 1000);
+  const m = e.movimientos.find(x => x.nombre === 'Remedios');
+  assert.ok(m.anotado === 'p:3' && !m.pagoOtro && !e.movimientos.some(x => x.nombre === 'Farmacity'));
+  e = b.apiDistintos({ clave: m.clave, anotado: m.anotado });
+  assert.ok(e.movimientos.some(x => x.nombre === 'Farmacity'));
+  // Un pago por más de lo que se debe, que además marcan los dos: cuenta una vez.
+  a.apiPago({ persona, monto: 700, dia: '2026-12-22' });
+  await alDia();
+  assert.deepEqual(saldos(), [200, -200]);
+  b.apiPago({ persona: enB, monto: 700, dia: '2026-12-22', quien: 'otro' });
+  await alDia();
+  assert.deepEqual(saldos(), [200, -200]);
+  // La misma transferencia llega después desde Mercado Pago en el móvil de Beto: no es un ingreso.
+  b.pagos.push(pago(9, 1500, 'Transferencia', { yo: 501, operation_type: 'money_transfer', collector_id: 888, date_approved: '2026-12-23T15:00:00.000-04:00' }));
+  a.apiPago({ persona, monto: 1500, dia: '2026-12-23' });
+  await b.sincronizar();
+  await alDia();
+  assert.deepEqual([...saldos(), b.apiEstado().entra], [1700, -1700, 0]);
+  // Una deuda que no se divide, con su nota.
+  a.apiPago({ persona, monto: 20000, dia: '2026-12-01', deuda: true, quien: 'otro', nombre: 'Pasaje' });
+  await alDia();
+  assert.deepEqual(saldos(), [21700, -21700]);
+  e = b.apiEstado();
+  assert.deepEqual([e.movimientos.find(x => x.nombre === 'Pasaje').reparto.deuda, e.entra, e.sale], [true, 0, 900 + 2500 + 1000 + 4000]);
+  // Un pago dividido en partes viaja como dos gastos.
+  a.apiPartir({ clave: 'p:2', partes: [{ nombre: 'Alquiler', categoria: 'casa', monto: 4000, reparto: 'persona:' + persona }, { nombre: 'Expensas', categoria: 'casa', monto: 1000, reparto: 'todo' }] });
+  await alDia();
+  assert.deepEqual(saldos(), [22700, -22700]);
+  assert.ok(b.apiEstado().movimientos.some(x => x.nombre === 'Alquiler') && !b.apiEstado().movimientos.some(x => x.nombre === 'Expensas'));
 });

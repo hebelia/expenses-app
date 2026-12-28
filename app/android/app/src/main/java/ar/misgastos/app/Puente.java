@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -187,6 +188,12 @@ class Puente {
     @JavascriptInterface
     public void buscarVersion() {
         Actualizador.buscar(contexto.getApplicationContext(), true);
+    }
+
+    /** Los ajustes de la app en Android: batería, permisos y avisos. */
+    @JavascriptInterface
+    public void ajustesDelMovil() {
+        contexto.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + contexto.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     // Lo que sigue solo tiene sentido con la pantalla abierta o en segundo plano: cada uno lo completa.

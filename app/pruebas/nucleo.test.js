@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -524,4 +524,101 @@ test('el sueldo de Ingresos reemplaza al que había escrito en Compartido', asyn
   assert.equal(e.personas[0].parte, 0.75);
   e = a.apiPersona({ id: e.personas[0].id, nombre: 'Alex', regla: 'ingresos', miIngreso: '5', suIngreso: '1000', suMoneda: 'USD', categorias: ['super'] });
   assert.equal(e.personas[0].miIngreso, 3000);
+});
+
+const TRANSF = { operation_type: 'money_transfer', description: 'Transferencia' };
+test('un pago entre los dos o una deuda mueve el saldo, no los gastos', () => {
+  const a = app();
+  a.apiAjustes({ sinMp: true });
+  const p = a.apiPersona({ nombre: 'Beto', regla: 'mitades' }).personas[0].id;
+  let e = a.apiMano({ monto: 1000, dia: '2026-11-10', categoria: 'super', reparto: 'persona:' + p });
+  assert.equal(e.saldos[p], 500, 'cuenta también lo de otros meses');
+  e = a.apiMano({ monto: 3000, dia: '2026-12-10', categoria: 'comida', reparto: 'persona:' + p, quien: p });
+  assert.equal(e.saldos[p], -1000);
+  assert.deepEqual([e.sale, e.saleCuenta, e.compartido[0].pago, e.juntos.sale], [1500, 0, 3000, 3000]);
+  e = a.apiPago({ persona: p, monto: 400, dia: '2026-12-11' });
+  assert.equal(e.saldos[p], -600, 'pagar menos deja el resto');
+  e = a.apiPago({ persona: p, monto: 1000, dia: '2026-12-12' });
+  assert.equal(e.saldos[p], 400, 'pagar de más queda a favor');
+  e = a.apiPago({ persona: p, monto: 20000, dia: '2026-12-13', quien: 'otro', deuda: true, nombre: 'Préstamo' });
+  assert.equal(e.saldos[p], 20400);
+  assert.deepEqual([e.sale, e.entra, e.movimientos[0].nombre, e.compartido[0].meDebe], [1500, 0, 'Préstamo', 20000]);
+  e = a.apiPago({ persona: p, monto: 400, dia: '2026-12-14', quien: 'otro' });
+  assert.deepEqual([e.saldos[p], e.entra], [20000, 0]);
+  // Todo mío, pero lo pagó la otra persona: le debo todo.
+  e = a.apiMano({ monto: 700, dia: '2026-12-15', categoria: 'salud', quien: p, reparto: 'todo' });
+  assert.deepEqual([e.saldos[p], e.sale], [19300, 2200]);
+  e = a.apiManoBorrar({ clave: e.movimientos.find(m => m.nombre === 'Préstamo').clave });
+  assert.equal(e.saldos[p], -700);
+});
+
+test('un pago anotado a mano se une a la transferencia, no a una compra del mismo monto', async () => {
+  const s = { busqueda: [pago(1, { transaction_amount: 800 }), pago(2, { ...TRANSF, transaction_amount: 800, collector_id: 90 })] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  const p = a.apiPersona({ nombre: 'Beto', regla: 'mitades' }).personas[0].id;
+  const e = a.apiPago({ persona: p, monto: 800, dia: '2026-12-20' });
+  assert.deepEqual([e.yaEstaba, e.sale, e.saldos[p], e.movimientos.length], [true, 800, 800, 2]);
+});
+
+test('pasar plata a otra cuenta propia no tapa el gasto que se paga desde ahí', async () => {
+  const s = { busqueda: [pago(1, { ...TRANSF, transaction_amount: 9000, collector_id: 90 }), pago(2, { ...TRANSF, transaction_amount: 5000, collector_id: 90, date_approved: '2026-12-10T15:00:00.000-04:00' })] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  let e = a.apiCategorizar({ clave: 'p:1', categoria: 'propio', recordar: true });
+  assert.equal(e.sale, 0);
+  e = a.apiMano({ monto: 9000, dia: '2026-12-20', categoria: 'casa', nombre: 'Luz' });
+  assert.deepEqual([e.sale, e.yaEstaba], [9000, false]);
+  // Al revés: primero se unieron y después avisa que era a una cuenta suya.
+  const b = app(mpFalso(s));
+  await b.apiGuardarClave(TOKEN);
+  await b.sincronizar();
+  e = b.apiMano({ monto: 9000, dia: '2026-12-20', categoria: 'casa', nombre: 'Luz' });
+  assert.deepEqual([e.sale, e.yaEstaba], [14000, true]);
+  e = b.apiCategorizar({ clave: 'p:1', categoria: 'propio' });
+  assert.equal(e.sale, 14000);
+  assert.equal(e.porCategoria.casa, 9000);
+});
+
+test('un pago por varias cosas se divide, y al mes siguiente propone lo mismo', async () => {
+  const s = { busqueda: [pago(1, { operation_type: 'payouts', collector_id: '', description: 'Money out', transaction_amount: 100000, date_approved: '2026-11-05T15:00:00.000-04:00' })] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  const p = a.apiPersona({ nombre: 'Beto', regla: 'mitades' }).personas[0].id;
+  const partes = [{ nombre: 'Alquiler', categoria: 'casa', monto: 80000, reparto: 'persona:' + p }, { nombre: 'Expensas', categoria: 'casa', monto: 20000, reparto: 'todo' }];
+  assert.throws(() => a.apiPartir({ clave: 'p:1', partes: [partes[0], { ...partes[1], monto: 5000 }] }), /Faltan \$15\.000/);
+  assert.throws(() => a.apiPartir({ clave: 'p:1', partes: [partes[0]] }), /dos partes|Faltan/);
+  let e = a.apiPartir({ clave: 'p:1', partes, mes: '2026-11' });
+  assert.deepEqual(e.movimientos.map(m => [m.nombre, m.monto, m.miMonto, m.entero]), [['Alquiler', 80000, 40000, 100000], ['Expensas', 20000, 20000, 100000]]);
+  assert.deepEqual([e.sale, e.preguntas.length, e.saldos[p]], [60000, 0, 40000]);
+  // Aunque las transferencias a otro banco sean siempre a una cuenta propia, esta se pregunta.
+  s.busqueda.push(pago(2, { operation_type: 'payouts', collector_id: '', description: 'Money out', transaction_amount: 104000, date_approved: '2026-12-05T15:00:00.000-04:00' }), pago(3, { operation_type: 'payouts', collector_id: '', description: 'Money out', transaction_amount: 3000 }));
+  await a.sincronizar();
+  e = a.apiCategorizar({ clave: 'p:3', categoria: 'propio', todas: true });
+  assert.deepEqual(e.preguntas.map(q => [q.clave, q.partes.map(x => [x.nombre, x.monto])]), [['p:2', [['Alquiler', 80000], ['Expensas', 24000]]]]);
+  e = a.apiPartir({ clave: 'p:2', partes: e.preguntas[0].partes });
+  assert.deepEqual([e.sale, e.preguntas.length, e.saldos[p]], [64000, 0, 80000]);
+  await a.sincronizar();
+  assert.equal(a.apiEstado().sale, 64000, 'otra lectura no lo cambia');
+  e = a.apiPartir({ clave: 'p:2', partes: [] });
+  assert.deepEqual([e.movimientos.length, e.preguntas.length], [2, 0]);
+});
+
+test('trimestres y semestres: sus fechas, con qué se comparan y qué se concluye', () => {
+  const a = app();
+  a.apiAjustes({ sinMp: true });
+  [['2026-05-10', 1000, 'super'], ['2026-08-10', 1000, 'super'], ['2026-10-10', 3000, 'casa'], ['2026-12-10', 1000, 'super']].forEach(([dia, monto, categoria]) => a.apiMano({ dia, monto, categoria }));
+  const t = a.apiEstado('2026-T4'), s = a.apiEstado('2026-S2');
+  assert.deepEqual([t.periodo.desde, t.periodo.hasta, t.periodo.previo.desde, t.periodo.previo.hasta], ['2026-10-01', '2026-12-31', '2026-07-01', '2026-09-30']);
+  assert.deepEqual([s.periodo.desde, s.periodo.previo.desde, s.periodo.previo.hasta], ['2026-07-01', '2026-01-01', '2026-06-30']);
+  assert.deepEqual([t.sale, s.sale], [4000, 5000]);
+  assert.equal(a.apiEstado('2026-T1').periodo.previo.desde, '2025-10-01');
+  assert.equal(a.apiEstado('2026-S3').periodo.tipo, 'mes');
+  const c = t.conclusiones.map(x => x.titulo).join('|');
+  assert.match(c, /300% más/);
+  assert.match(c, /Casa y servicios subió \$3\.000/);
+  assert.match(c, /El mayor gasto: \$3\.000/);
 });

@@ -5,7 +5,7 @@
  * Sale cifrado con una clave que solo está en los dos móviles: viaja dentro de la invitación y nunca llega a la base.
  *
  * Archivo "union": { ref, llave, ficha, clave, persona, miNombre, creador, vence, unido, desde, perfil, subidos, ultima, falla, error }
- * Archivo "ajenos": lo que compartió la otra persona: { id, dia, nombre, categoria, monto, suya }
+ * Archivo "ajenos": lo que compartió la otra persona: { id, dia, nombre, categoria, monto, suya, pagueYo } o, si es un pago entre los dos, { id, dia, monto, devuelve, efectivo, deuda, nombre }
  */
 const INVITACION = 'MG1.';
 const ERRORES_UNION = {
@@ -186,11 +186,16 @@ async function apiSeparar(d) {
 
 /** Lo que comparte este móvil: id en la base → contenido. El id no deja ver el número de operación. */
 async function misCompartidos_(u) {
-  const cuenta = cuenta_(), reglas = reglas_(cuenta), salen = {};
-  for (const m of leer_('movimientos')) {
-    if (m.cuenta !== cuenta || m.estado !== 'ok' || m.moneda !== 'ARS' || !m.reparto || m.reparto.persona !== u.persona) continue;
+  const cuenta = cuenta_(), reglas = reglas_(cuenta), salen = {}, movs = expandir_(leer_('movimientos').filter(m => m.cuenta === cuenta)), ocultos = anotados_(movs);
+  for (const m of movs) {
+    if (m.cuenta !== cuenta || ocultos[m.clave] || m.estado !== 'ok' || m.moneda !== 'ARS' || !m.reparto || m.reparto.persona !== u.persona) continue;
     const dato = { d: dia_(m.fecha), m: m.monto };
-    if (m.reparto.devuelve) dato.v = m.tipo; // una devolución: "sale" la pagó este móvil, "entra" la recibió
+    if (m.pago === 'otro') dato.o = 1; // lo pagó quien lo recibe
+    if (m.medio === 'efectivo') dato.e = 1;
+    if (m.reparto.devuelve) { // un pago: "sale" lo hizo este móvil, "entra" lo recibió
+      dato.v = m.tipo;
+      if (m.reparto.deuda) Object.assign(dato, { p: 1, n: nombre_(m, reglas).slice(0, 80) });
+    }
     else if (m.tipo === 'sale' && clase_(m) === 'gasto') Object.assign(dato, { n: nombre_(m, reglas).slice(0, 80), c: m.categoria, s: miMonto_(m) });
     else continue;
     salen[await hex_(u.ficha + m.clave)] = JSON.stringify(dato);
@@ -217,6 +222,8 @@ async function hacerUnion_() {
   };
   try {
     aplicarSueldo_();
+    // Las versiones anteriores no entendían todo lo que llega: se trae de nuevo una vez.
+    if (u.formato !== 2) { guardar_('ajenos', []); if (!anotar({ desde: 0, formato: 2 })) return; }
     for (let seguir = true; seguir;) {
       const d = await base_(u, 'mg_traer', { p_ficha: ficha, p_desde: u.desde });
       if (!d.otro) { anotar({ ultima: ahora_().toISOString(), falla: null, error: null }); return; }
@@ -228,6 +235,7 @@ async function hacerUnion_() {
         const ajenos = leer_('ajenos').filter(a => !(a.id in llegan));
         Object.keys(llegan).forEach(id => { const x = llegan[id]; if (x) ajenos.push(ajeno_(id, x)); });
         guardar_('ajenos', ajenos);
+        recalcular_();
         anotar({ desde: d.gastos[d.gastos.length - 1].version });
       }
       seguir = d.gastos.length === 500;
@@ -259,29 +267,57 @@ async function hacerUnion_() {
 /** Lo que llega de afuera se revisa antes de guardarlo. */
 function ajeno_(id, x) {
   const monto = Math.max(0, numero_(x.m)), a = { id: id, dia: /^\d{4}-\d\d-\d\d$/.test(x.d) ? x.d : dia_(ahora_()), monto: monto };
-  if (x.v) return Object.assign(a, { devuelve: x.v === 'sale' ? 'entra' : 'sale' });
+  if (x.v) return Object.assign(a, { devuelve: x.v === 'sale' ? 'entra' : 'sale', efectivo: !!x.e, deuda: !!x.p, nombre: x.p ? texto_(x.n).slice(0, 80) : '' });
   const c = categoria_(x.c);
-  return Object.assign(a, { nombre: texto_(x.n).slice(0, 80) || 'Gasto', categoria: c && c.clase === 'gasto' ? c.id : 'otros', suya: Math.min(monto, Math.max(0, numero_(x.s))) });
+  return Object.assign(a, { nombre: texto_(x.n).slice(0, 80) || 'Gasto', categoria: c && c.clase === 'gasto' ? c.id : 'otros', suya: Math.min(monto, Math.max(0, numero_(x.s))), pagueYo: !!x.o });
 }
 
 // ---------------------------------------------------------------- Para la pantalla
 
-/** Los gastos que pagó la otra persona, vistos desde aquí: cuenta solo mi parte y no salió de mi cuenta. */
-function ajenos_() {
-  const persona = prop_('PERSONA_UNIDA');
-  if (esEjemplo_()) return [];
-  return leer_('ajenos').filter(a => !a.devuelve).map(a => ({
-    clave: 'a:' + a.id, cuenta: cuenta_(), fecha: a.dia + 'T15:00:00.000Z', tipo: 'sale', monto: a.monto, moneda: 'ARS',
-    descripcion: a.nombre, rubro: '', contraparte: '', operacion: 'ajeno', estado: 'ok', fuente: 'union', detalle: 'si', categoria: a.categoria, origen: 'auto', nota: a.nombre,
-    reparto: { persona: persona, parte: a.monto ? (a.monto - a.suya) / a.monto : 0 }, ajeno: true,
-  }));
+const cerca_ = (a, b, dias) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5 <= dias;
+
+/**
+ * La otra persona puede anotar un gasto que pagué yo. Si también está entre los míos, vale lo que anotó y el mío no se cuenta.
+ * Devuelve { clave mía: id de lo anotado }.
+ */
+function anotados_(mios) {
+  const r = {};
+  if (esEjemplo_()) return r;
+  leer_('ajenos').filter(a => a.pagueYo).forEach(a => {
+    const m = mios.filter(x => x.tipo === 'sale' && x.estado === 'ok' && x.moneda === 'ARS' && !x.pago && !(x.reparto && x.reparto.devuelve) && x.monto === a.monto && !r[x.clave] &&
+      cerca_(dia_(x.fecha), a.dia, x.fuente === 'mano' ? 1 : 3) && (x.distintos || []).indexOf('a:' + a.id) < 0)[0];
+    if (m) r[m.clave] = a.id;
+  });
+  return r;
 }
-/** Devoluciones: si los dos marcaron la misma, no se cuenta dos veces. */
-function devoluciones_(suyos, periodo) {
-  const suma = (l, t) => redondear_(l.filter(x => x[t]).reduce((s, x) => s + x.monto, 0));
-  const mias = suyos.filter(m => m.reparto.devuelve && !m.ajeno).map(m => ({ monto: m.monto, entra: m.tipo === 'entra', sale: m.tipo === 'sale' }));
-  const deEl = (esEjemplo_() ? [] : leer_('ajenos')).filter(a => a.devuelve && a.dia >= periodo.desde && a.dia <= periodo.hasta).map(a => ({ monto: a.monto, entra: a.devuelve === 'entra', sale: a.devuelve === 'sale' }));
-  return { devolvio: Math.max(suma(mias, 'entra'), suma(deEl, 'entra')), devolvi: Math.max(suma(mias, 'sale'), suma(deEl, 'sale')) };
+/** Un pago que anotó la otra persona puede ser una transferencia que ya está aquí: se marca como pago, no como ingreso ni gasto. */
+function marcarPagos_(movs, cuenta) {
+  const persona = prop_('PERSONA_UNIDA');
+  if (!persona || esEjemplo_()) return;
+  const usados = {};
+  leer_('ajenos').filter(a => a.devuelve && !a.efectivo).forEach(a => {
+    const iguales = movs.filter(m => m.cuenta === cuenta && m.estado === 'ok' && m.tipo === a.devuelve && m.monto === a.monto && m.moneda === 'ARS' && !usados[m.clave] && cerca_(dia_(m.fecha), a.dia, 3));
+    const m = iguales.filter(x => x.reparto && x.reparto.devuelve)[0] || iguales.filter(x => x.fuente !== 'mano' && x.origen !== 'manual' && x.origenReparto !== 'manual' && /transfer|fund|payout|withdraw/.test(x.operacion))[0];
+    if (!m) return;
+    usados[m.clave] = true;
+    if (!m.reparto || !m.reparto.devuelve) Object.assign(m, { reparto: a.deuda ? { persona: persona, devuelve: true, deuda: true } : { persona: persona, devuelve: true }, origenReparto: 'manual', categoria: 'propio', origen: 'manual' });
+  });
+}
+/** Lo que anotó la otra persona, visto desde aquí. Un pago que marcaron los dos aparece una sola vez. */
+function ajenos_(mios, ocultos) {
+  const persona = prop_('PERSONA_UNIDA'), usados = {}, tapa = {};
+  if (esEjemplo_()) return [];
+  Object.keys(ocultos).forEach(k => { tapa[ocultos[k]] = k; });
+  const p = leer_('personas').filter(x => x.id === persona)[0], nombre = p ? p.nombre : 'la otra persona';
+  return leer_('ajenos').map(a => {
+    const base = { clave: 'a:' + a.id, cuenta: cuenta_(), fecha: a.dia + 'T15:00:00.000Z', monto: a.monto, moneda: 'ARS', rubro: '', contraparte: '', operacion: 'ajeno', estado: 'ok', fuente: 'union', detalle: 'si', origen: 'auto', nota: '', ajeno: true };
+    if (a.devuelve) {
+      const m = mios.filter(x => x.estado === 'ok' && x.reparto && x.reparto.devuelve && x.reparto.persona === persona && x.tipo === a.devuelve && x.monto === a.monto && !usados[x.clave] && cerca_(dia_(x.fecha), a.dia, 3))[0];
+      if (m) { usados[m.clave] = true; return null; }
+      return Object.assign(base, { tipo: a.devuelve, descripcion: a.deuda ? a.nombre || 'Deuda' : (a.devuelve === 'entra' ? 'Pago de ' : 'Pago a ') + nombre, categoria: 'propio', reparto: a.deuda ? { persona: persona, devuelve: true, deuda: true } : { persona: persona, devuelve: true } });
+    }
+    return Object.assign(base, { tipo: 'sale', descripcion: a.nombre, categoria: a.categoria, pago: a.pagueYo ? 'yo' : 'otro', anotado: tapa[a.id] || '', reparto: { persona: persona, parte: a.monto ? (a.monto - a.suya) / a.monto : 0 } });
+  }).filter(Boolean);
 }
 function estadoUnion_() {
   const u = union_();

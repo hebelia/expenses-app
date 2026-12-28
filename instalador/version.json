@@ -1,7 +1,7 @@
 {
-  "codigo": 8,
-  "nombre": "1.0-beta8",
-  "archivo": "mis-gastos-1.0-beta8.apk",
-  "sha256": "2e929f57eeb1febf2ee6a467e1f479dc1af69dcd1a134ba4613fdd38caae902a",
-  "novedades": "Compartido usa siempre tu sueldo de Ingresos. Se puede corregir mes a mes, en los dos móviles."
+  "codigo": 9,
+  "nombre": "1.0-beta9",
+  "archivo": "mis-gastos-1.0-beta9.apk",
+  "sha256": "6a399c6a7b5fae1260b5dc7dc642cd0549f73db28800ae687b81492c22741d32",
+  "novedades": "Saldo total, pagos y deudas. Dividir un pago en partes. Historial con filtros. Resumen por semestre o año."
 }

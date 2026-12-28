@@ -1,5 +1,6 @@
 package ar.misgastos.app;
 
+import android.app.ActivityManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -41,6 +42,9 @@ final class Actualizador {
 
     /** Vacío, "buscando", "instalando" o "error": lo muestra la pantalla. */
     private static volatile String estado = "";
+
+    /** Qué falló, para decirlo en la pantalla: "red", "servidor", "archivo", "espacio", "bloqueada", "choque" o "android". */
+    private static volatile String motivo = "";
 
     private Actualizador() {}
 
@@ -84,7 +88,9 @@ final class Actualizador {
                     .put("activo", activo(c))
                     .put("nombre", instalada(c).versionName)
                     .put("estado", estado)
+                    .put("motivo", motivo)
                     .put("permiso", permiso(c))
+                    .put("sola", sola(c))
                     .put("nueva", n == null ? JSONObject.NULL : n.optString("nombre"))
                     .put("novedades", n == null ? "" : n.optString("novedades"))
                     .toString();
@@ -95,6 +101,18 @@ final class Actualizador {
 
     static boolean permiso(Context c) {
         return c.getPackageManager().canRequestPackageInstalls();
+    }
+
+    /** Si puede actualizarse sin que nadie toque nada: "si", o lo que falta: "permiso", "bateria" o "android". */
+    private static String sola(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return "android";
+        if (!permiso(c)) return "permiso";
+        return c.getSystemService(ActivityManager.class).isBackgroundRestricted() ? "bateria" : "si";
+    }
+
+    /** Hay una versión nueva y Android deja instalarla sin preguntar. */
+    static boolean lista(Context c) {
+        return activo(c) && Build.VERSION.SDK_INT >= 31 && permiso(c) && nueva(c) != null;
     }
 
     private static void poner(String e) {
@@ -139,10 +157,12 @@ final class Actualizador {
     static void instalar(Context c) {
         notas(c).edit().remove("permiso").apply();
         COLA.execute(() -> {
-            JSONObject n = nueva(c);
-            if (n == null) return;
             poner("instalando");
-            if (!instalarAhora(c, n)) poner("error");
+            // La versión anotada puede tener una hora: se vuelve a mirar cuál es la última antes de bajarla.
+            boolean bien = consultar(c);
+            JSONObject n = nueva(c);
+            if (n == null) poner(bien ? "" : "error");
+            else if (!instalarAhora(c, n)) poner("error");
         });
     }
 
@@ -159,7 +179,11 @@ final class Actualizador {
     }
 
     /** Lo llama Android al terminar de instalar, si no se pudo. */
-    static void fallo() {
+    static void fallo(int codigo) {
+        Log.e("MisGastos", "Android no instaló la versión nueva: " + codigo);
+        motivo = codigo == PackageInstaller.STATUS_FAILURE_STORAGE ? "espacio"
+                : codigo == PackageInstaller.STATUS_FAILURE_BLOCKED ? "bloqueada"
+                : codigo == PackageInstaller.STATUS_FAILURE_CONFLICT ? "choque" : "android";
         poner("error");
     }
 
@@ -172,13 +196,28 @@ final class Actualizador {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             bajar(c, "version.json", o, 20_000);
             JSONObject n = new JSONObject(new String(o.toByteArray(), StandardCharsets.UTF_8));
-            if (n.getLong("codigo") <= 0 || !n.getString("archivo").matches("[a-z0-9.-]{1,60}\\.apk") || !n.getString("sha256").matches("[0-9a-f]{64}")) return false;
+            if (n.getLong("codigo") <= 0 || !n.getString("archivo").matches("[a-z0-9.-]{1,60}\\.apk") || !n.getString("sha256").matches("[0-9a-f]{64}")) throw new JSONException("version.json");
             notas(c).edit().putString("nueva", n.toString()).putLong("ultima", System.currentTimeMillis()).apply();
             return true;
         } catch (IOException | JSONException e) {
+            motivo = motivoDe(e);
             Log.w("MisGastos", "No se pudo buscar una versión nueva: " + e.getClass().getSimpleName());
             return false;
         }
+    }
+
+    /** El servidor respondió, pero no con el archivo. */
+    private static final class Respondio extends IOException {
+        Respondio(String que) {
+            super(que);
+        }
+    }
+
+    private static String motivoDe(Exception e) {
+        if (e instanceof Respondio || e instanceof JSONException) return "servidor";
+        String que = String.valueOf(e.getMessage());
+        if (que.contains("ENOSPC") || que.contains("No space")) return "espacio";
+        return e instanceof IOException ? "red" : "android";
     }
 
     private static void bajar(Context c, String archivo, OutputStream salida, int tope) throws IOException {
@@ -188,13 +227,13 @@ final class Actualizador {
             h.setReadTimeout(60_000);
             h.setInstanceFollowRedirects(false);
             h.setUseCaches(false);
-            if (h.getResponseCode() != 200) throw new IOException("respuesta " + h.getResponseCode());
+            if (h.getResponseCode() != 200) throw new Respondio("respuesta " + h.getResponseCode());
             try (InputStream i = h.getInputStream()) {
                 byte[] b = new byte[16_384];
                 int total = 0;
                 for (int n; (n = i.read(b)) > 0; ) {
                     total += n;
-                    if (total > tope) throw new IOException("demasiado grande");
+                    if (total > tope) throw new Respondio("demasiado grande");
                     salida.write(b, 0, n);
                 }
             }
@@ -212,11 +251,13 @@ final class Actualizador {
             byte[] apk = Files.readAllBytes(f.toPath());
             if (!esNuestra(c, f, apk, n)) {
                 Log.e("MisGastos", "La versión descargada no es válida: no se instala");
+                motivo = "archivo";
                 return false;
             }
             entregar(c, apk);
             return true;
         } catch (IOException | JSONException | GeneralSecurityException | RuntimeException e) {
+            motivo = motivoDe(e);
             Log.e("MisGastos", "No se pudo instalar: " + e.getClass().getSimpleName());
             return false;
         } finally {

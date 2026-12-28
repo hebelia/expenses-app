@@ -16,7 +16,8 @@ public class AlInstalar extends BroadcastReceiver {
             Puente.avisar(c, "actualizar", c.getString(R.string.actualizada), c.getString(R.string.toca_abrir));
             return;
         }
-        switch (i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        int codigo = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        switch (codigo) {
             case PackageInstaller.STATUS_PENDING_USER_ACTION:
                 Intent confirmar = confirmacion(i);
                 if (confirmar == null || !Pantalla.mostrar(confirmar)) {
@@ -35,7 +36,7 @@ public class AlInstalar extends BroadcastReceiver {
                 Actualizador.cancelada();
                 break;
             default:
-                Actualizador.fallo();
+                Actualizador.fallo(codigo);
         }
     }
 

@@ -270,6 +270,7 @@ public class Pantalla extends Activity {
     @Override
     protected void onStop() {
         visible = false;
+        BuscarVersion.alSalir(getApplicationContext());
         super.onStop();
     }
 
