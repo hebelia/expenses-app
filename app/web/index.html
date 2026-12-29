@@ -43,7 +43,7 @@ button:not(:disabled):active{filter:brightness(.94)}
 .fila .bajo{grid-column:2/-1;font-size:14px;color:var(--soft)}
 .entra .n{color:var(--verdeI)}.tachado .n{text-decoration:line-through;color:var(--soft)}
 .dia{font-size:14px;color:var(--soft);margin:20px 4px 8px}
-input[type=text],input[type=password],input[type=search],input[type=number],input[type=date]{width:100%;height:56px;border:1px solid var(--soft);border-radius:12px;background:transparent;padding:0 16px;font-size:16px;margin-top:6px}
+input[type=text],input[type=password],input[type=search],input[type=number],input[type=date],input[type=datetime-local]{width:100%;height:56px;border:1px solid var(--soft);border-radius:12px;background:transparent;padding:0 16px;font-size:16px;margin-top:6px}
 input[type=search]{border:0;border-radius:28px;background:var(--alto);padding:0 22px;margin-top:16px}
 .chips{display:flex;flex-wrap:wrap;gap:0 8px;margin:14px 0}
 .chips button{display:grid;place-items:center;font-size:14px;font-weight:500}.chips span{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;display:flex;align-items:center;gap:6px}.chips .ms{border:0;background:none;padding:0;font-size:18px;width:18px;height:18px}
@@ -158,7 +158,7 @@ oscuroMovil.addEventListener('change', () => ponerTema(E ? E.ajustes.tema : 'aut
 let E = null, vista = 'resumen', busca = '', ronda = 0, ultimoTotal = 0, saltadas = [], elegida = '', reparto = '', persona = null, moneda = 'ARS', ocupada = false;
 
 // Llama a las funciones de nucleo.js.
-const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiInvitar, apiUnirse, apiSeparar, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir };
+const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiInvitar, apiUnirse, apiSeparar, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar };
 const pedir = async (fn, dato) => API[fn](dato);
 async function hacer(fn, dato, mensaje) {
   if (ocupada) return false;
@@ -382,6 +382,17 @@ function guardarPartes(partes) {
   return hacer('apiPartir', { clave: partir.clave, partes: partes.map(x => ({ ...x, reparto: x.reparto || autoReparto('sale', x.categoria) })), mes: E.mes }, partes.length ? 'Listo, cuento cada parte por separado' : 'Listo, vuelve a ser un solo pago');
 }
 
+// Al salir esta función se pidió empezar en este momento: se propone unos días. Después, el momento actual.
+const CERO_PROPUESTO = '2026-12-28T21:02';
+function abrirCero() {
+  const ahora = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16), desde = ahora >= CERO_PROPUESTO && ahora < '2027-01-05' ? CERO_PROPUESTO : ahora, nombres = E.personas.map(p => p.nombre).join(' y ');
+  abrir(`<h2 style="margin-top:0">Empezar de cero</h2>
+    <label for="cerodesde">Contar desde</label><input type="datetime-local" id="cerodesde" max="${ahora}" value="${desde}">
+    <label class="check"><input type="checkbox" id="cerogastos" checked>Ocultar los movimientos y las preguntas de antes</label>
+    ${nombres ? `<label class="check"><input type="checkbox" id="cerosaldo" checked>Dejar en $0 el saldo con ${esc(nombres)}${E.union.estado === 'unido' ? ', en los dos móviles' : ''}</label>` : ''}
+    <p class="nota">No se borra nada. Puedes deshacerlo en Ajustes.</p>
+    <button class="boton" id="cerosi" style="margin-top:14px">Empezar de cero</button>${cerrar}`);
+}
 function abrirPersona(id) {
   const p = E.personas.find(x => x.id === id) || {};
   persona = { id: p.id || '', regla: p.regla || 'ingresos', categorias: (p.categorias || []).slice() };
@@ -454,7 +465,7 @@ function vecino(paso) {
   if (p.tipo === 'anio') { const a = String(Number(p.id) + paso); return a >= ini.slice(0, 4) && a <= hoy.slice(0, 4) ? a : ''; }
   return '';
 }
-const barraPeriodo = () => `<div class="mes"><button data-periodo="${vecino(-1)}" aria-label="Anterior" ${vecino(-1) ? '' : 'disabled'}>${ms('chevron_left')}</button><button id="elegirperiodo"><b>${esc(nombrePeriodo(E.periodo))}</b>${ms('expand_more')}</button><button data-periodo="${vecino(1)}" aria-label="Siguiente" ${vecino(1) ? '' : 'disabled'}>${ms('chevron_right')}</button></div>`;
+const barraPeriodo = () => `<div class="mes"><button data-periodo="${vecino(-1)}" aria-label="Anterior" ${vecino(-1) ? '' : 'disabled'}>${ms('chevron_left')}</button><button id="elegirperiodo"><b>${esc(nombrePeriodo(E.periodo))}</b>${ms('expand_more')}</button><button data-periodo="${vecino(1)}" aria-label="Siguiente" ${vecino(1) ? '' : 'disabled'}>${ms('chevron_right')}</button></div>${E.cero && E.cero > E.periodo.desde ? `<p class="suave" style="text-align:center;margin-bottom:8px">Cuento desde el ${esc(fecha(E.cero, { day: 'numeric', month: 'long' }))}</p>` : ''}`;
 const titulo = (t, extra = '') => `<div class="titulo"><h1>${t}</h1>${extra}</div>`;
 const engranaje = () => `<button class="redondo tuerca" data-ir="ajustes" aria-label="Ajustes">${ms('settings')}</button>`;
 function abrirPeriodo() {
@@ -657,7 +668,7 @@ const VISTAS = {
     const meta = !m ? '<p class="suave">Un viaje, un regalo, un colchón… Sigo tu avance con lo que te queda cada mes.</p><button class="boton" data-meta style="margin:14px 0 8px">Crear una meta</button>'
       : `<p><b>${esc(m.nombre)}</b></p><b class="monto">${plata(m.llevas)}</b> <span class="suave">de ${plata(m.monto)}</span>${Dibujos.onda(lleno)}
         <p class="suave">${lleno >= 1 ? '¡Llegaste! 🎉' : `Falta ${plata(m.falta)}.${m.faltanMeses ? ` A tu ritmo, ${m.faltanMeses === 1 ? '1 mes' : m.faltanMeses + ' meses'}.` : ''}`}${m.camino > 0 && lleno < 1 ? ` Este mes vas sumando ${plata(m.camino)}.` : ''}</p><button class="plano" data-meta>Cambiar la meta</button>`;
-    const ultimos = g.ahorro.slice(-6), tope = Math.max(1, ...ultimos.map(a => Math.abs(a.quedo)));
+    const ultimos = g.ahorro.filter(a => !E.cero || a.mes + '-01' >= E.cero).slice(-6), tope = Math.max(1, ...ultimos.map(a => Math.abs(a.quedo)));
     return `<main><h1>Ingresos y ahorro</h1>${barraPeriodo()}
     <section class="total" style="background:#00696f;color:#fff">${adorno(1, 'width:140px;height:140px;right:-40px;top:-50px;color:#34a853')}${adorno(3, 'width:46px;height:46px;right:84px;top:-14px;color:#fbbc04')}<p>Entró${s ? ', aprox.' : ''}</p><p class="grande">${pesos(E.entra)}</p>
       <div class="par"><p>Sueldo<b>${s ? pesos(g.deSueldo) : '–'}</b></p><p>Otros<b>${pesos(g.deOtros)}</b></p></div></section>
@@ -697,6 +708,7 @@ const VISTAS = {
     <button class="plano" id="borrar">Desconectar y borrar la clave</button>` : `<p class="suave">${a.sinMp ? 'Carga tus gastos con el botón +. Cuando tengas tu cuenta, conéctala aquí: no pierdes nada.' : 'Conecta tu cuenta y no tendrás que importar más.'}</p>${formClave}${importar}`}`)}
     ${a.hayClave && !a.ejemplo && !Movil.web ? bloque('notifications', 'rojo', 1, 'Avisos', `<label class="check"><input type="checkbox" id="avisos" ${a.avisos ? 'checked' : ''}>Avisarme cuando haya gastos por responder, y un resumen los lunes</label>
     ${a.avisos && !a.permisoAvisos ? '<p class="nota">Falta tu permiso para mostrar avisos.</p><button class="plano" id="permiso">Dar permiso</button>' : ''}`) : ''}
+    ${a.ejemplo ? '' : bloque('replay', 'nara', 5, 'Empezar de cero', E.hayCero ? `<p>${E.cero ? `Cuento desde el ${esc(fecha(E.cero, { day: 'numeric', month: 'long' }))}.` : 'El saldo empezó de cero.'}</p><button class="plano" id="cerodeshacer">Volver a contar lo anterior</button>` : '<p class="suave">Deja atrás los gastos viejos y la deuda, y cuenta solo lo nuevo.</p><button class="plano" id="ceroabrir">Elegir desde cuándo</button>')}
     ${bloque('palette', 'mora', 2, 'Apariencia', `<div class="tema" role="group" aria-label="Apariencia">${[['light', 'Claro', 'light_mode'], ['dark', 'Oscuro', 'dark_mode'], ['auto', 'Automático', 'contrast']].map(([id, t, i]) => `<button data-tema="${id}" aria-pressed="${a.tema === id}">${ms(i)}${t}</button>`).join('')}</div><p class="suave" style="margin:8px 4px">Automático sigue a tu móvil.</p>`)}
     ${JSON.parse(Movil.version()).activo ? bloque('system_update', 'verde', 3, 'Versión', ajustesVersion()) : ''}</main>`;
   },
@@ -827,6 +839,9 @@ document.addEventListener('click', ev => {
   else if (d.quitarparte) { partir.partes.splice(d.quitarparte, 1); pintarPartes(); }
   else if (b.id === 'partirguardar') guardarPartes(partir.partes).then(bien => { if (vista === 'preguntas') siguiente(bien); });
   else if (b.id === 'juntar') guardarPartes([]);
+  else if (b.id === 'ceroabrir') abrirCero();
+  else if (b.id === 'cerosi') { const d = { desde: $('cerodesde').value, gastos: $('cerogastos').checked, saldo: !!($('cerosaldo') && $('cerosaldo').checked) }; sinFiltros(); hacer('apiEmpezar', d, 'Listo, empezamos de cero').then(bien => { if (bien) { vista = 'resumen'; pintar(); scrollTo(0, 0); } }); }
+  else if (b.id === 'cerodeshacer') hacer('apiEmpezar', { deshacer: true }, 'Vuelvo a contar todo');
   else if (b.id === 'ajustesmovil') Movil.ajustesDelMovil();
   else if (d.medio) { mano.medio = d.medio; marcar(b); }
   else if (b.id === 'manoguardar' && esMonto(reparto) && $('mimonto') && $('mimonto').value === '') brindis('Escribe cuánto pagas tú.');

@@ -379,6 +379,45 @@ function categorizarTodo_(movs, cuenta) {
   });
 }
 
+// ---------------------------------------------------------------- Empezar de cero
+
+/*
+ * No se borra nada: lo anterior a la fecha de corte deja de contarse, aunque se vuelva a leer.
+ * CERO: el corte de este móvil, para gastos, ingresos y preguntas.
+ * SALDO_CERO: { persona: { corte, cambio } }, para el saldo. Viaja al otro móvil y vale el último cambio.
+ */
+function saldosCero_() { return esEjemplo_() ? {} : JSON.parse(prop_('SALDO_CERO') || '{}'); }
+function saldoCero_(persona) { return (saldosCero_()[persona] || {}).corte || ''; }
+function cero_() { return esEjemplo_() ? '' : prop_('CERO') || ''; }
+/** Lo cargado a mano solo tiene día: el momento es cuando se cargó, que está en su clave. */
+function momento_(m) {
+  if (m.ajeno) return m.momento || '';
+  return m.fuente === 'mano' ? new Date(parseInt(m.clave.slice(2, 10), 36)).toISOString() : m.fecha;
+}
+/** ¿Quedó antes del corte? Si es del mismo día y no se sabe la hora, sí. */
+function antesDe_(corte, dia, momento) { return !!corte && (dia < dia_(corte) || (dia === dia_(corte) && momento < corte)); }
+function anterior_(m, corte) { return antesDe_(corte, dia_(m.fecha), momento_(m)); }
+
+/** "desde" es la fecha y hora de Argentina, "2026-12-28T21:00". Con deshacer, vuelve a contar todo. */
+function apiEmpezar(d) {
+  if (esEjemplo_()) throw new Error('Sal de los datos inventados primero.');
+  let corte = '';
+  if (!d.deshacer) {
+    const t = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(d.desde || '') ? new Date(d.desde.slice(0, 16) + ':00-03:00') : NaN;
+    if (isNaN(t) || t > ahora_()) throw new Error('Elige un momento que ya pasó.');
+    if (!d.gastos && !d.saldo) throw new Error('Elige qué vuelve a cero.');
+    corte = t.toISOString();
+  }
+  if (d.gastos || d.deshacer) ponerProp_('CERO', corte || null);
+  if (d.saldo || d.deshacer) {
+    const s = saldosCero_();
+    leer_('personas').forEach(p => { if (!d.deshacer || s[p.id]) s[p.id] = { corte: corte, cambio: Math.max(ahora_().getTime(), ((s[p.id] || {}).cambio || 0) + 1) }; });
+    ponerProp_('SALDO_CERO', JSON.stringify(s));
+  }
+  recalcular_();
+  return apiEstado(d.mes);
+}
+
 // ---------------------------------------------------------------- Un pago por varias cosas
 
 function divididos_(movs, cuenta) { return movs.filter(m => m.cuenta === cuenta && m.partes && m.estado === 'ok'); }
@@ -587,6 +626,9 @@ function apiMano(d) {
   const movs = leer_('movimientos');
   let m = movs.filter(x => x.cuenta === cuenta && x.clave === d.clave && x.fuente === 'mano')[0];
   if (d.clave && !m) throw new Error('No encontré ese movimiento.');
+  // Con una fecha anterior al corte se guardaría sin que se vea ni cambie el saldo.
+  const con = /^(persona|devuelve|deuda):/.test(d.reparto || '') ? d.reparto.split(':')[1] : otro ? otro.id : '', corte = [cero_(), saldoCero_(con)].sort().pop();
+  if (corte && d.dia < dia_(corte) && !(m && anterior_(m, corte))) throw new Error('Empezaste de cero el ' + Number(dia_(corte).slice(8)) + '/' + Number(dia_(corte).slice(5, 7)) + '. Elige esa fecha o una posterior.');
   if (!m) {
     m = { cuenta: cuenta, clave: 'm:' + ahora_().getTime().toString(36) + Math.random().toString(36).slice(2, 10), moneda: 'ARS', rubro: '', contraparte: '', operacion: 'mano', estado: 'ok', fuente: 'mano', detalle: 'si', nota: '', reparto: null };
     movs.push(m);
@@ -624,7 +666,7 @@ function unirAMano_(movs, cuenta) {
   const mios = movs.filter(m => m.cuenta === cuenta), porClave = {};
   if (!mios.some(m => m.fuente === 'mano')) return;
   mios.forEach(m => { porClave[m.clave] = m; });
-  const reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo;
+  const reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo, corte = cero_();
   const propia = o => (o.origen === 'manual' ? o.categoria : clasificar_(o, reglas, sueldo)[0]) === 'propio' && !(o.reparto && o.reparto.devuelve);
   mios.filter(m => m.fuente === 'mano' && m.pago !== 'otro').forEach(m => {
     // El de Mercado Pago cambió de forma (por ejemplo, del reporte a la consulta): se busca de nuevo.
@@ -638,7 +680,7 @@ function unirAMano_(movs, cuenta) {
     // Un pago entre los dos o una deuda solo puede ser una transferencia, no una compra del mismo monto.
     const sirve = o => (m.categoria === 'propio' ? /transfer|fund|payout|withdraw/.test(o.operacion) : !propia(o));
     const lejos = o => Math.abs(new Date(dia_(o.fecha)) - new Date(dia_(m.fecha))) / 864e5;
-    const o = mios.filter(x => x.fuente !== 'mano' && x.estado === 'ok' && !x.mano && x.tipo === m.tipo && x.moneda === 'ARS' && x.monto === m.monto && sirve(x) &&
+    const o = mios.filter(x => x.fuente !== 'mano' && x.estado === 'ok' && !x.mano && x.tipo === m.tipo && x.moneda === 'ARS' && x.monto === m.monto && sirve(x) && anterior_(x, corte) === anterior_(m, corte) &&
       !/^(impuesto|comision|rendimiento)$/.test(x.operacion) && (m.distintos || []).indexOf(x.clave) < 0 && lejos(x) <= 3).sort((a, b) => lejos(a) - lejos(b))[0];
     if (!o) return;
     m.estado = 'anulado';
@@ -863,10 +905,10 @@ function conclusiones_(movs, p, hoy, reglas, juntos) {
   if (meses.length > 2) {
     const orden = meses.slice().sort((a, b) => b.sale - a.sale), alto = orden[0], bajo = orden.filter(m => m.mes !== hoy.slice(0, 7)).pop(), de = m => MESES[Number(m.mes.slice(5)) - 1];
     lista.push({ icono: 'dia', titulo: 'Promedio por mes: ' + pesos_(total / meses.length), texto: 'El más caro fue ' + de(alto) + ', con ' + pesos_(alto.sale) + (bajo && bajo !== alto ? '. El más barato, ' + de(bajo) + ', con ' + pesos_(bajo.sale) : '') + '.' });
-  } else if (enCurso && p.tipo === 'mes' && pasaron >= 7 && pasaron < largo) {
+  } else if (enCurso && p.tipo === 'mes' && vistos >= 7 && pasaron < largo) {
     // Los gastos muy grandes, como el alquiler, pasan una vez: no se proyectan.
     const grandes = gastos.filter(m => miMonto_(m) > total * 0.2), resto = total - suma_(grandes);
-    lista.push({ icono: 'dia', titulo: 'A este ritmo, ' + (juntos ? 'terminan' : 'terminas') + ' en ' + pesos_(total + resto / pasaron * (largo - pasaron)), texto: 'Van ' + pesos_(resto / pasaron) + ' por día' + (grandes.length ? ', sin contar los gastos más grandes.' : '.') });
+    lista.push({ icono: 'dia', titulo: 'A este ritmo, ' + (juntos ? 'terminan' : 'terminas') + ' en ' + pesos_(total + resto / vistos * (largo - pasaron)), texto: 'Van ' + pesos_(resto / vistos) + ' por día' + (grandes.length ? ', sin contar los gastos más grandes.' : '.') });
   } else {
     lista.push({ icono: 'dia', titulo: 'Promedio por día: ' + pesos_(total / vistos), texto: 'Sobre ' + vistos + (vistos === 1 ? ' día.' : ' días.') });
   }
@@ -987,7 +1029,7 @@ function logros_(movs, p, hoy, limites) {
   if (!suyos.length) return [];
   const hasta = hoy < p.hasta ? hoy : p.hasta, conGasto = {};
   gastos.forEach(m => { conGasto[dia_(m.fecha)] = true; });
-  const libres = dias_(p.desde, hasta) - Object.keys(conGasto).length;
+  const corte = cero_(), libres = dias_(corte && dia_(corte) > p.desde ? dia_(corte) : p.desde, hasta) - Object.keys(conGasto).length;
   const listos = suyos.filter(m => m.categoria).length, faltan = suyos.length - listos;
   const cats = gastosPorCategoria_(gastos), dentro = limites.filter(l => (cats[l.categoria] || 0) <= l.monto).length;
   const l = [
@@ -1174,26 +1216,26 @@ function apiEstado(mes) {
   const cuenta = cuenta_(), hoy = dia_(ahora_());
   const periodo = periodo_(mes, hoy);
   const reglas = reglas_(cuenta);
-  const enteros = leer_('movimientos').filter(m => m.cuenta === cuenta && m.estado !== 'anulado'), todos = expandir_(enteros), ocultos = anotados_(todos);
-  const deMp = todos.filter(m => !ocultos[m.clave]), movs = deMp.concat(sueldos_(cuenta), ajenos_(deMp, ocultos));
+  const enteros = leer_('movimientos').filter(m => m.cuenta === cuenta && m.estado !== 'anulado'), todos = expandir_(enteros), ocultos = anotados_(todos), corte = cero_();
+  const deMp = todos.filter(m => !ocultos[m.clave]), historia = deMp.concat(sueldos_(cuenta), ajenos_(deMp, ocultos)), movs = historia.filter(m => !anterior_(m, corte));
   const limites = leer_('limites').filter(l => l.cuenta === cuenta);
   const personas = leer_('personas');
   const delMes = entre_(movs, periodo);
   return {
-    mes: periodo.id, periodo: periodo, hoy: hoy, primerDia: deMp.map(m => dia_(m.fecha)).sort()[0] || hoy,
+    mes: periodo.id, periodo: periodo, hoy: hoy, primerDia: deMp.filter(m => !anterior_(m, corte)).map(m => dia_(m.fecha)).sort()[0] || hoy, cero: corte && dia_(corte), hayCero: !!corte || Object.keys(saldosCero_()).some(k => saldoCero_(k)),
     meses: movs.map(m => dia_(m.fecha).slice(0, 7)).concat(hoy.slice(0, 7)).filter((x, i, l) => l.indexOf(x) === i).sort(),
     entra: suma_(delMes.filter(m => clase_(m) === 'ingreso')),
     sale: suma_(delMes.filter(m => clase_(m) === 'gasto')),
     saleCuenta: redondear_(delMes.filter(m => clase_(m) === 'gasto' && !pagoOtro_(m)).reduce((s, m) => s + m.monto, 0)),
     porCategoria: gastosPorCategoria_(delMes),
     compartido: compartido_(delMes, personas),
-    saldos: compartido_(movs, personas).reduce((r, x) => Object.assign(r, { [x.id]: x.saldo }), {}),
+    saldos: compartido_(historia.filter(m => !m.reparto || !anterior_(m, saldoCero_(m.reparto.persona))), personas).reduce((r, x) => Object.assign(r, { [x.id]: x.saldo }), {}),
     juntos: personas.some(p => !p.oculta) || delMes.some(m => m.reparto && m.reparto.persona) ? juntos_(movs, periodo, hoy, reglas) : null,
     union: estadoUnion_(),
     conclusiones: conclusiones_(movs, periodo, hoy, reglas),
     acumulado: dias_(periodo.desde, periodo.hasta) <= 62 ? acumulado_(movs, periodo, hoy) : null,
     porMes: dias_(periodo.desde, periodo.hasta) > 62 ? porMes_(delMes) : [],
-    ingresos: estadoIngresos_(cuenta, movs, delMes, hoy),
+    ingresos: estadoIngresos_(cuenta, historia, delMes, hoy), // el ahorro y la meta siguen con toda la historia
     personas: personas.filter(p => !p.oculta).map(p => Object.assign({ parte: parte_(p) }, p, { miMoneda: monedas_(p)[0], suMoneda: monedas_(p)[1] })),
     miSueldo: miSueldo_(), cambio: cambio_(),
     movimientos: delMes.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0)).map(m => ({

@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -621,4 +621,26 @@ test('trimestres y semestres: sus fechas, con qué se comparan y qué se concluy
   assert.match(c, /300% más/);
   assert.match(c, /Casa y servicios subió \$3\.000/);
   assert.match(c, /El mayor gasto: \$3\.000/);
+});
+
+test('empezar de cero deja atrás lo viejo sin borrarlo, aunque se vuelva a leer', async () => {
+  const s = { busqueda: [pago(1, { ...TRANSF, collector_id: 90 }), pago(2, { date_approved: '2026-12-27T10:00:00.000-03:00' })] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  await a.sincronizar();
+  const p = a.apiPersona({ nombre: 'Beto', regla: 'mitades' }).personas[0].id;
+  a.apiPago({ persona: p, monto: 5000, dia: '2026-12-20', deuda: true, quien: 'otro' });
+  a.apiMano({ monto: 300, dia: '2026-12-27', categoria: 'super', nombre: 'Antes' });
+  assert.throws(() => a.apiEmpezar({ desde: '2026-12-27T23:00', gastos: true }), /ya pasó/);
+  a.reloj.t = '2026-12-27T16:00:00Z';
+  let e = a.apiEmpezar({ desde: '2026-12-27T12:30', gastos: true, saldo: true });
+  assert.deepEqual([e.sale, e.movimientos.length, e.preguntas.length, e.saldos[p] || 0], [0, 0, 0, 0]);
+  // Lo nuevo sí cuenta, aunque sea del mismo día o de monto igual a algo viejo.
+  s.busqueda.push(pago(3, { ...TRANSF, collector_id: 91, transaction_amount: 700, date_approved: '2026-12-27T12:40:00.000-03:00' }));
+  await a.sincronizar();
+  e = a.apiMano({ monto: 1000, dia: '2026-12-27', categoria: 'super', reparto: 'persona:' + p });
+  assert.deepEqual([e.sale, e.movimientos.length, e.preguntas.length, e.saldos[p]], [1200, 2, 1, 500]);
+  assert.throws(() => a.apiMano({ monto: 10, dia: '2026-12-26', categoria: 'super' }), /Empezaste de cero el 27\/12/);
+  e = a.apiEmpezar({ deshacer: true });
+  assert.ok(e.saldos[p] === 5500 && e.movimientos.some(m => m.nombre === 'Antes') && !e.hayCero);
 });

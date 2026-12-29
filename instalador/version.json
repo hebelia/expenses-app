@@ -1,7 +1,7 @@
 {
-  "codigo": 9,
-  "nombre": "1.0-beta9",
-  "archivo": "mis-gastos-1.0-beta9.apk",
-  "sha256": "6a399c6a7b5fae1260b5dc7dc642cd0549f73db28800ae687b81492c22741d32",
-  "novedades": "Saldo total, pagos y deudas. Dividir un pago en partes. Historial con filtros. Resumen por semestre o año."
+  "codigo": 10,
+  "nombre": "1.0-beta10",
+  "archivo": "mis-gastos-1.0-beta10.apk",
+  "sha256": "0927318292a204dd86c91518a36bb41963cdcce1639b564593475286e9afb1b4",
+  "novedades": "Empezar de cero: saldo en 0 y solo lo nuevo, sin borrar nada. Está en Ajustes."
 }

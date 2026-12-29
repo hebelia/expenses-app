@@ -3,7 +3,7 @@
   <img src="docs/portada-light.png" alt="Mis gastos: tus gastos de Mercado Pago, ordenados solos">
 </picture>
 
-<h3 align="center"><a href="https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta9.apk">⬇️ Descargar para Android</a></h3>
+<h3 align="center"><a href="https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta10.apk">⬇️ Descargar para Android</a></h3>
 <p align="center">Gratis · Android 8 o más nuevo · Versión beta</p>
 
 **Mis gastos** lee tu cuenta de Mercado Pago (Argentina) y ordena tus gastos e ingresos. No tienes que anotar ni exportar nada.
@@ -31,7 +31,7 @@
 
 ## Cómo instalarla
 
-1. En tu Android, toca **[Descargar](https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta9.apk)**.
+1. En tu Android, toca **[Descargar](https://github.com/hebelia/expenses-app/raw/main/instalador/mis-gastos-1.0-beta10.apk)**.
 2. Abre el archivo y toca **Instalar**. Android avisa que no conoce la app porque no viene de Google Play.
 3. Toca **Probar con datos inventados** para conocerla sin conectar nada.
 
