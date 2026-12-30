@@ -1,7 +1,7 @@
 {
-  "codigo": 11,
-  "nombre": "1.0-beta11",
-  "archivo": "mis-gastos-1.0-beta11.apk",
-  "sha256": "a501e6ccee92d970a4881576c1417a576f2770e683557fdd82ecf8b5cbe88c39",
-  "novedades": "Más categorías y las tuyas, comparadas mes a mes. Empezar de cero ya no oculta tus gastos viejos."
+  "codigo": 12,
+  "nombre": "1.0-beta12",
+  "archivo": "mis-gastos-1.0-beta12.apk",
+  "sha256": "eda121b49b85dad0187734f087014c9887549025c75b67231bf7aaaa61f23d15",
+  "novedades": "Trae los gastos de la app anterior sin repetir los de Mercado Pago, y cuenta los servicios una sola vez."
 }

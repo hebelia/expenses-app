@@ -202,7 +202,7 @@ async function misCompartidos_(u) {
       dato.v = m.tipo;
       if (m.reparto.deuda) Object.assign(dato, { p: 1, n: nombre_(m, reglas).slice(0, 80) });
     }
-    else if (m.tipo === 'sale' && clase_(m) === 'gasto') Object.assign(dato, { n: nombre_(m, reglas).slice(0, 80), c: m.categoria, s: miMonto_(m) }, deQue_(m.categoria));
+    else if (m.tipo === 'sale' && clase_(m) === 'gasto') Object.assign(dato, { n: nombre_(m, reglas).slice(0, 80), c: m.categoria, s: miMonto_(sinResta_(m)) }, deQue_(m.categoria));
     else continue;
     salen[await hex_(u.ficha + m.clave)] = JSON.stringify(dato);
   }

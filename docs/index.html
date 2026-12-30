@@ -174,7 +174,7 @@ oscuroMovil.addEventListener('change', () => ponerTema(E ? E.ajustes.tema : 'aut
 let E = null, vista = 'resumen', busca = '', ronda = 0, ultimoTotal = 0, saltadas = [], elegida = '', reparto = '', persona = null, moneda = 'ARS', ocupada = false;
 
 // Llama a las funciones de nucleo.js.
-const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiInvitar, apiUnirse, apiSeparar, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar, apiCategoria };
+const API = { apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiInvitar, apiUnirse, apiSeparar, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar, apiCategoria, apiRevisar };
 const pedir = async (fn, dato) => API[fn](dato);
 async function hacer(fn, dato, mensaje) {
   if (ocupada) return false;
@@ -470,6 +470,26 @@ function abrirCero() {
     <p class="nota">Sigues viendo todos tus movimientos y gráficos. Puedes deshacerlo en Ajustes.</p>
     <button class="boton" id="cerosi" style="margin-top:14px">Empezar de cero</button>${cerrar}`);
 }
+let anterior = null;
+/** Los datos de la app anterior: qué es lo mismo que en Mercado Pago y qué transferencias pagaron los servicios. */
+function abrirRevisar() {
+  const a = E.anterior, dia = x => esc(fecha(x.dia, { day: 'numeric', month: 'short' })), con = E.personas.length === 1 ? esc(E.personas[0].nombre) : 'la otra persona';
+  const banco = b => `<label class="check"><input type="checkbox" data-rbanco="${esc(b.clave)}" data-n="${b.monto}" ${b.parece ? 'checked' : ''}>${pesos(b.monto)} · ${dia(b)}</label>`, claros = a.bancos.filter(b => b.parece), otros = a.bancos.filter(b => !b.parece);
+  abrir(`<h2 style="margin-top:0">Datos de la app anterior</h2>
+    <p class="suave">${a.unidos} ya estaban en Mercado Pago: los cuento una vez. ${a.sumados} se sumaron.</p>
+    ${a.bancos.length ? `<p style="margin-top:20px"><b>¿Con cuáles pagaste los servicios?</b></p><p class="suave">Son transferencias a otro banco. Las marcadas no suman, porque ya sumo cada servicio.</p>${claros.map(banco).join('')}${otros.length ? `<details ${claros.length ? '' : 'open'}><summary style="padding:12px 0;color:var(--pri);font-weight:500">Ver ${otros.length} más</summary>${otros.map(banco).join('')}</details>` : ''}<p class="nota" id="rsuma"></p>` : ''}
+    ${a.dudas.length ? `<p style="margin-top:20px"><b>¿Son el mismo gasto?</b></p><p class="suave">Marca los que sí. Arriba, lo anotado. Abajo, Mercado Pago.</p>${a.dudas.map((x, i) => `<label class="check"><input type="checkbox" data-rduda="${i}" ${x.parece ? 'checked' : ''}><span><b>${esc(x.fila.nombre)}</b> · ${pesos(x.fila.monto)} · ${dia(x.fila)}<br><span class="suave">${esc(x.pago.nombre)} · ${pesos(x.pago.monto)} · ${dia(x.pago)}</span></span></label>`).join('')}` : ''}
+    ${a.sueltos.length ? `<details style="margin-top:12px"><summary style="padding:12px 0;color:var(--pri);font-weight:500">${a.sueltos.length} sin pareja</summary><p class="suave">Creo que ya están en tu historial con otro monto. Solo resto la parte de ${con}. Marca los que no salieron de Mercado Pago y los sumo.</p>${a.sueltos.map(x => `<label class="check"><input type="checkbox" data-rsumar="${esc(x.clave)}">${esc(x.nombre)} · ${pesos(x.monto)} · ${dia(x)}</label>`).join('')}</details>` : ''}
+    <div class="fijo"><button class="boton" id="rlisto">Listo</button></div><button class="plano" data-cerrar>Después</button>`);
+  sumaRevisar();
+}
+function sumaRevisar() {
+  if ($('rsuma')) $('rsuma').textContent = `Marcadas: ${pesos([...document.querySelectorAll('[data-rbanco]:checked')].reduce((s, x) => s + Number(x.dataset.n), 0))}. Servicios: ${pesos(E.anterior.servicios)}.`;
+}
+function guardarRevision() {
+  const a = E.anterior, marcados = q => [...document.querySelectorAll(q)], pares = si => marcados('[data-rduda]').filter(x => x.checked === si).map(x => a.dudas[x.dataset.rduda]).map(x => [x.fila.clave, x.pago.clave]);
+  return hacer('apiRevisar', { iguales: pares(true), distintas: pares(false), bancos: marcados('[data-rbanco]:checked').map(x => x.dataset.rbanco), sumar: marcados('[data-rsumar]:checked').map(x => x.dataset.rsumar), mes: E.mes }, 'Listo, quedó todo acomodado');
+}
 function abrirPersona(id) {
   const p = E.personas.find(x => x.id === id) || {};
   persona = { id: p.id || '', regla: p.regla || 'ingresos', categorias: (p.categorias || []).slice() };
@@ -604,7 +624,7 @@ function abrirFiltros() {
     <button class="boton" id="fver" style="margin-top:18px">Ver</button>${cerrar}`);
 }
 
-const filaMov = m => `<button class="fila ${m.tipo === 'entra' ? 'entra' : ''} ${m.estado === 'devuelto' ? 'tachado' : ''}" ${m.calculado ? `data-sueldomes="${esc(m.clave.slice(2))}"` : `data-mov="${esc(m.clave)}"`}>${ico(m.categoria)}<b>${esc(m.nombre)}</b><span class="n">${m.tipo === 'entra' ? '+' : ''}${pesos(m.monto, m.moneda)}</span><span class="bajo">${m.estado === 'devuelto' ? 'Devuelto, no suma' : m.leyendo ? 'Buscando detalles…' : m.calculado ? 'Calculado con el dólar cripto' : esc(detalle(m))}${m.estado === 'ok' && m.miMonto < m.monto ? (m.leyendo || detalle(m) ? ' · ' : '') + 'Tu parte ' + pesos(m.miMonto, m.moneda) : ''}</span></button>`;
+const filaMov = m => `<button class="fila ${m.tipo === 'entra' ? 'entra' : ''} ${m.estado === 'devuelto' ? 'tachado' : ''}" ${m.calculado ? `data-sueldomes="${esc(m.clave.slice(2))}"` : `data-mov="${esc(m.clave)}"`}>${ico(m.categoria)}<b>${esc(m.nombre)}</b><span class="n">${m.tipo === 'entra' ? '+' : ''}${m.resta ? '−' + pesos(-m.miMonto) : pesos(m.monto, m.moneda)}</span><span class="bajo">${m.resta ? `Descuento: la parte de ${esc(m.con)}` : m.estado === 'devuelto' ? 'Devuelto, no suma' : m.leyendo ? 'Buscando detalles…' : m.calculado ? 'Calculado con el dólar cripto' : esc(detalle(m))}${m.estado === 'ok' && !m.resta && m.miMonto < m.monto ? (m.leyendo || detalle(m) ? ' · ' : '') + 'Tu parte ' + pesos(m.miMonto, m.moneda) : ''}</span></button>`;
 function porDias(l) {
   const dias = [];
   l.forEach(m => { if (!dias.length || dias[dias.length - 1][0] !== m.dia) dias.push([m.dia, []]); dias[dias.length - 1][1].push(m); });
@@ -693,6 +713,7 @@ const VISTAS = {
       ${E.entra > 0 ? `${Dibujos.onda(E.sale / E.entra)}<p style="font-size:14px">${E.sale <= E.entra ? `Usaste ${Math.round(E.sale / E.entra * 100)} de cada $100 que entraron` : 'Gastaste más de lo que entró'}</p>` : ''}
       ${E.entra > 0 ? `<div class="par"><button data-ir="ingresos">Entró<b>${pesos(E.entra)}</b></button><p>${queda < 0 ? 'Faltó' : 'Quedó'}<b>${pesos(Math.abs(queda))}</b></p></div>` : ''}</section>`}
     ${n && !dos ? `<button class="jugar" data-ir="preguntas"><span class="mazo" aria-hidden="true"><i></i><i></i><i>?</i></span><span><b>¿Jugamos?</b>${n === 1 ? 'Queda 1 gasto por adivinar' : `Quedan ${n} gastos por adivinar`}</span><span class="redondo">${ms('play_arrow')}</span></button>` : ''}
+    ${E.anterior && !E.anterior.revisado && !dos ? `<div class="tarjeta" style="margin-top:12px"><p><b>Falta revisar la app anterior</b></p><p class="suave">Un minuto, para no contar nada dos veces.</p><button class="boton" id="revisar" style="margin-top:10px">Revisar</button></div>` : ''}
     ${E.logros.length && !dos ? `<h2>Tus medallas</h2><div class="medallas ${E.logros.length === 3 ? 'tres' : ''}">${E.logros.map(l => `<div>${Dibujos.medalla(ms(MEDALLAS[l.id][0]), l.avance, MEDALLAS[l.id][1])}<b>${esc(l.titulo)}</b>${esc(l.texto)}</div>`).join('')}</div>` : ''}
     <h2>En qué se fue</h2>
     ${cats.length ? '<div class="mosaico">' + cats.map(([id, v]) => { const l = !dos && E.limites.find(x => x.categoria === id); return `<button class="pieza c-${dibujo(id)[1]}" ${id === 'sin' && n ? 'data-ir="preguntas"' : id === 'sin' ? 'data-vercat="sin"' : dos ? `data-vercat="${esc(id)}"` : `data-limite="${esc(id)}"`}>${ico(id)}<span>${id === 'sin' ? (n ? 'Por adivinar' : 'Sin categoría') : esc(cat(id).nombre)}</span><b>${pesos(v)}</b><small>${l ? `${l.va > l.monto ? 'Pasaste' : 'Dentro de'} tu límite ${l.todo ? 'para el grupo ' : ''}de ${pesos(l.monto)}` : Math.round(v / D.sale * 100) + '% del total'}</small><span class="barra"><i style="width:${v / tope * 100}%"></i></span></button>`; }).join('') + `</div><p class="suave" style="padding:12px 4px 0">Toca una categoría para ver ${dos ? 'sus gastos' : 'cuánto cambió o ponerle un límite'}.</p>` : '<p class="suave">Todavía no hay gastos en estas fechas.</p>'}
@@ -714,7 +735,7 @@ const VISTAS = {
     ${porDias(l) || `<div class="fin" style="padding-top:40px">${Dibujos.moni('piensa', 120)}<p>No encontré movimientos.</p></div>`}</main>`;
   },
   compartido() {
-    const l = E.movimientos.filter(m => m.estado === 'ok' && m.reparto && (m.reparto.persona || m.miMonto < m.monto));
+    const l = E.movimientos.filter(m => m.estado === 'ok' && m.reparto && (m.reparto.persona || m.miMonto < m.monto)).map(m => (m.resta ? { ...m, resta: false, miMonto: m.miMonto + m.monto } : m));
     if (!E.personas.length && !l.length) return `<main class="fin"><div style="display:flex">${Dibujos.moni('feliz', 130)}${Dibujos.moni('saluda', 130)}</div><h1 style="padding:0">Gastos compartidos</h1><p>Agrega a tu pareja, familia o amigos y elige cómo dividen. Yo calculo cuánto pagas tú de verdad.</p><button class="boton" data-persona="">Agregar persona</button><button class="plano" id="tengo">Tengo una invitación</button><p class="nota">Todo gasto es privado hasta que lo marques como compartido.</p></main>`;
     const adorno = `<span class="adorno" style="width:130px;height:130px;right:-34px;top:-44px;color:#d01884">${Dibujos.forma(2)}</span>`;
     return `<main><h1>Compartido</h1>
@@ -788,6 +809,7 @@ const VISTAS = {
     ${a.avisos && !a.permisoAvisos ? '<p class="nota">Falta tu permiso para mostrar avisos.</p><button class="plano" id="permiso">Dar permiso</button>' : ''}`) : ''}
     ${a.ejemplo ? '' : bloque('category', 'turq', 2, 'Mis categorías', `<div class="chips" style="margin:0">${E.categorias.filter(c => c.propia).map(c => `<button data-crear="${esc(c.id)}"><span>${ms(dibujo(c.id)[0])}${esc(c.nombre)}</span></button>`).join('')}</div><button class="plano" data-crear>Crear una categoría</button>`)}
     ${a.ejemplo ? '' : bloque('replay', 'nara', 5, 'Empezar de cero', `${E.cero ? `<p>No pregunto por lo anterior al ${esc(fecha(E.cero, { day: 'numeric', month: 'long' }))}.</p><button class="plano" data-deshacer="preguntas" style="margin:0">Volver a preguntar</button>` : ''}${E.saldoCero ? `<p>El saldo empezó de cero el ${esc(fecha(E.saldoCero, { day: 'numeric', month: 'long' }))}.</p><button class="plano" data-deshacer="saldo" style="margin:0">Recuperar el saldo anterior</button>` : ''}${E.cero && E.saldoCero ? '' : `<p class="suave">${E.cero || E.saldoCero ? '' : 'Deja atrás la deuda y las preguntas viejas. '}Tus movimientos y gráficos quedan completos.</p><button class="plano" id="ceroabrir">Elegir desde cuándo</button>`}`)}
+    ${a.ejemplo ? '' : bloque('upload_file', 'rosa', 3, 'App anterior', E.anterior ? `<p>${E.anterior.total} movimientos. ${E.anterior.unidos} ya estaban en Mercado Pago.</p><button class="plano" id="importar" style="margin:0">Importar otro archivo</button><button class="plano" id="revisar" style="margin:0">Revisar</button><button class="plano" id="rdeshacer" style="margin:0">Quitar esos datos</button>` : '<p class="suave">Trae los gastos y los pagos que anotaban antes, en archivos CSV. Hazlo en un solo móvil.</p><button class="plano" id="importar">Importar</button>')}
     ${bloque('palette', 'mora', 2, 'Apariencia', `<div class="tema" role="group" aria-label="Apariencia">${[['light', 'Claro', 'light_mode'], ['dark', 'Oscuro', 'dark_mode'], ['auto', 'Automático', 'contrast']].map(([id, t, i]) => `<button data-tema="${id}" aria-pressed="${a.tema === id}">${ms(i)}${t}</button>`).join('')}</div><p class="suave" style="margin:8px 4px">Automático sigue a tu móvil.</p>`)}
     ${JSON.parse(Movil.version()).activo ? bloque('system_update', 'verde', 3, 'Versión', ajustesVersion()) : ''}</main>`;
   },
@@ -920,6 +942,10 @@ document.addEventListener('click', ev => {
   else if (b.id === 'partirguardar') guardarPartes(partir.partes).then(bien => { if (vista === 'preguntas') siguiente(bien); });
   else if (b.id === 'juntar') guardarPartes([]);
   else if (b.id === 'ceroabrir') abrirCero();
+  else if (b.id === 'revisar') abrirRevisar();
+  else if (b.id === 'rlisto') guardarRevision();
+  else if (b.id === 'rdeshacer') hacer('apiRevisar', { deshacer: true, mes: E.mes }, 'Listo, quité los datos de la app anterior');
+  else if (d.soy) { $('hoja').close(); window.app.archivo(anterior.nombre, anterior.texto, d.soy); }
   else if (b.id === 'cerosi') { const d = { desde: $('cerodesde').value, preguntas: $('ceropreg').checked, saldo: !!($('cerosaldo') && $('cerosaldo').checked) }; hacer('apiEmpezar', d, 'Listo, empezamos de cero').then(bien => { if (bien) { vista = 'resumen'; pintar(); scrollTo(0, 0); } }); }
   else if (d.deshacer) hacer('apiEmpezar', { deshacer: true, [d.deshacer]: true, mes: E.mes }, 'Listo');
   else if ('crear' in d) abrirCategoria(d.crear);
@@ -945,7 +971,7 @@ document.addEventListener('click', ev => {
     const m = E.movimientos.find(x => x.clave === d.mov);
     elegida = m.categoria;
     reparto = '';
-    abrir(`<h2 style="margin-top:0">${esc(m.nombre)}</h2><p class="suave">${pesos(m.monto, m.moneda)} · ${esc(fecha(m.dia, { day: 'numeric', month: 'long' }))}</p>${m.unido ? `<p class="nota">También lo cargaste a mano. Lo cuento una sola vez.<button class="plano" data-distintos="${esc(m.clave)}" style="margin:0">Son dos distintos</button></p>` : ''}${repartoHtml(m.tipo, deMov(m), m.reparto && m.reparto.monto !== undefined ? m.reparto.monto : '')}<p style="margin-top:8px"><b>Categoría</b></p>${chips(m.tipo, m.banco)}<label for="nombre">Cambiar nombre (opcional)</label><input type="text" id="nombre" maxlength="60" autocomplete="off">${m.recordable ? '<label class="check"><input type="checkbox" id="recordar">Aplicar a todos los pagos iguales, pasados y futuros</label>' : '<br><br>'}<button class="boton" id="guardar" data-clave="${esc(m.clave)}" ${elegida ? '' : 'disabled'}>Guardar</button>${m.tipo === 'sale' && m.estado === 'ok' && m.moneda === 'ARS' && !m.reparto ? `<button class="plano" data-partir="${esc(m.clave)}">Dividir en partes</button>` : ''}${cerrar}`);
+    abrir(`<h2 style="margin-top:0">${esc(m.nombre)}</h2><p class="suave">${pesos(m.monto, m.moneda)} · ${esc(fecha(m.dia, { day: 'numeric', month: 'long' }))}</p>${m.unido || m.unidoViejo ? `<p class="nota">${m.unido ? 'También lo cargaste a mano' : 'También estaba en la app anterior'}. Lo cuento una sola vez.<button class="plano" data-distintos="${esc(m.clave)}" style="margin:0">Son dos distintos</button></p>` : ''}${repartoHtml(m.tipo, deMov(m), m.reparto && m.reparto.monto !== undefined ? m.reparto.monto : '')}<p style="margin-top:8px"><b>Categoría</b></p>${chips(m.tipo, m.banco)}<label for="nombre">Cambiar nombre (opcional)</label><input type="text" id="nombre" maxlength="60" autocomplete="off">${m.recordable ? '<label class="check"><input type="checkbox" id="recordar">Aplicar a todos los pagos iguales, pasados y futuros</label>' : '<br><br>'}<button class="boton" id="guardar" data-clave="${esc(m.clave)}" ${elegida ? '' : 'disabled'}>Guardar</button>${m.tipo === 'sale' && m.estado === 'ok' && m.moneda === 'ARS' && !m.reparto ? `<button class="plano" data-partir="${esc(m.clave)}">Dividir en partes</button>` : ''}${cerrar}`);
   }
   else if (d.limite) {
     const l = E.limites.find(x => x.categoria === d.limite);
@@ -971,6 +997,7 @@ document.addEventListener('change', ev => {
 document.addEventListener('input', ev => {
   if (/^p(nombre|mio|suyo|fijo)$/.test(ev.target.id)) cuentaPersona();
   if (ev.target.id === 'jinv') quienInvita();
+  if (ev.target.dataset.rbanco) sumaRevisar();
   if (ev.target.id === 'mmonto') { mano.tocado = true; cuentaMano(); }
   if (ev.target.tagName === 'INPUT' && ev.target.dataset.parte) cambiarParte(ev.target);
   if (/^s(monto|reem|reci)$/.test(ev.target.id)) cuentaSueldo();
@@ -1016,9 +1043,15 @@ window.app = {
     pintar();
   },
   // El móvil entrega el archivo que eligió la persona. Texto vacío: no se pudo leer.
-  async archivo(nombre, texto) {
+  async archivo(nombre, texto, yo) {
     if (!texto) { brindis('No pude leer ese archivo.'); return; }
-    if (!await hacer('apiImportar', { nombre, texto })) return;
+    if (!await hacer('apiImportar', { nombre, texto, yo, mes: E.mes })) return;
+    if (E.quienEres) { anterior = { nombre, texto }; abrir(`<h2 style="margin-top:0">¿Quién eres?</h2><p class="suave">Así sé qué pagaste tú.</p>${E.quienEres.map(n => `<button class="boton" data-soy="${esc(n)}" style="margin-top:12px">${esc(n)}</button>`).join('')}${cerrar}`); return; }
+    if (E.deAntes) {
+      brindis(E.importados ? `Sumé ${E.importados} ${E.deAntes === 'pagos' ? 'pagos entre ustedes' : 'gastos'}.` : 'Ese archivo ya estaba. No repetí nada.');
+      if (E.anterior && !E.anterior.revisado) abrirRevisar();
+      return;
+    }
     vista = 'resumen';
     moverRonda();
     pintar();

@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar, apiCategoria, separarCategorias_, guardar_, ponerProp_, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar, apiRevisar, apiCategoria, separarCategorias_, guardar_, ponerProp_, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -679,4 +679,79 @@ test('una categoría propia se crea, se usa, se cambia y se borra', () => {
   assert.deepEqual([c.nombre, c.icono, c.color], ['Pádel', 'category', 'azul']);
   e = a.apiCategoria({ id, quitar: true });
   assert.ok(e.porCategoria.otros === 500 && !e.categorias.some(x => x.id === id));
+});
+
+// ---------------------------------------------------------------- Datos de la app anterior (todo inventado)
+
+const VIEJOS = 'id,amount_ars,paid_by,category,description,date,split_snapshot,receipt_image_path,created_at,updated_at\n' + [
+  ['a1', 1200, 'Ana', 'Groceries', 'verduras', '2026-12-22', .25],          // está en Mercado Pago dos días antes
+  ['a2', 900, 'Ana', 'Rent', 'alquiler', '2026-12-21', .25],                // con las expensas, una sola transferencia
+  ['a3', 100, 'Ana', 'BuildingFees', 'expensas', '2026-12-21', .25],
+  ['a4', 80, 'Ana', 'Water', 'agua', '2026-12-21', .25],                    // pagado desde el otro banco
+  ['a5', 400, 'Ana', 'Other', 'queso', '2026-12-21', .25],                  // no aparece con ese monto
+  ['a6', 1000, 'Beto', 'Transport', 'uber', '2026-12-22', .25],
+  ['a7', 800, 'Ana', 'Groceries', 'compra', '2026-05-10', .25],             // antes de los datos de Mercado Pago
+  ['a8', 505, 'Ana', 'Home', 'lámpara', '2026-12-20', 0],                   // parecido a un pago de 500
+  ['a9', 60000, 'Beto', 'Other', 'la moto', '2026-12-20', 1],               // Beto le pasó la plata a Ana
+].map(([id, m, q, c, t, d, p]) => `${id},${m}.00,${q},${c},${t},${d},"{""Ana"":${p},""Beto"":${1 - p}}",,${d} 15:00:00.5+00,${d} 15:00:00+00`).join('\n');
+const PAGOS_VIEJOS = 'id,from_user,to_user,amount_ars,currency,date,note,created_at\nb1,Beto,Ana,750.00,ARS,2026-12-21,"Pago parcial ($ 750 / $ 750)",2026-12-21 16:00:00.1+00';
+async function conViejos() {
+  const s = { busqueda: [pago(1, { transaction_amount: 1200, description: 'Varios' }), pago(2, { transaction_amount: 1000, operation_type: 'payouts', description: 'Money out' }), pago(3, { transaction_amount: 300, operation_type: 'payouts', description: 'Money out' }),
+    pago(4, { transaction_amount: 500, description: 'Varios' }), pago(5, { transaction_amount: 7000, description: 'Varios' }), pago(6, { transaction_amount: 750.4, operation_type: 'money_transfer', collector_id: 777, payer: { id: 9 }, description: 'Transferencia' }),
+    pago(7, { transaction_amount: 60010, operation_type: 'money_transfer', collector_id: 777, payer: { id: 9 }, description: 'Transferencia' })] };
+  const a = app(mpFalso(s));
+  await a.apiGuardarClave(TOKEN);
+  a.apiPersona({ nombre: 'Beto', regla: 'mitades', categorias: [] });
+  await a.apiSincronizar();
+  return a;
+}
+const traer = a => { a.apiImportar({ texto: VIEJOS, yo: 'Ana' }); return a.apiImportar({ texto: PAGOS_VIEJOS }); };
+
+test('app anterior: pregunta quién es, une lo repetido y no suma nada dos veces', async () => {
+  const a = await conViejos(), antes = a.apiEstado('2026-12');
+  assert.equal(antes.sale, 10000);
+  assert.deepEqual(a.apiImportar({ texto: VIEJOS }).quienEres, ['Ana', 'Beto']);
+  const e = traer(a), d = a.apiEstado('2026-12');
+  assert.equal(e.importados, 1);
+  // 300 (compra) + 250 (alquiler y expensas) + 20 (agua) - 300 (parte de Beto en el queso) + 250 (uber de Beto) - 505 (lámpara) + 300, 500 y 7000 de Mercado Pago
+  assert.equal(d.sale, 300 + 250 + 20 - 300 + 250 - 505 + 300 + 500 + 7000);
+  assert.equal(d.entra, 0, 'el pago de Beto y la plata que pasó no son ingresos');
+  assert.equal(a.apiEstado('2026-05').sale, 200, 'sin datos de Mercado Pago, suma');
+  assert.ok(Object.values(d.porCategoria).every(v => v >= 0));
+  assert.equal(Math.round(Object.values(d.porCategoria).reduce((x, y) => x + y, 0)), Math.round(d.sale));
+  const comp = d.compartido[0];
+  assert.equal(comp.total, 1200 + 1000 + 80 + 400 + 1000 + 505);
+  assert.equal(comp.miParte, 300 + 250 + 20 + 100 + 250);
+  assert.equal(traer(a).sale, d.sale, 'importar de nuevo no cambia nada');
+  assert.equal(a.apiImportar({ texto: VIEJOS }).importados, 0);
+});
+
+test('app anterior: la revisión une lo parecido, saca la transferencia al otro banco y se puede deshacer', async () => {
+  const a = await conViejos(), antes = a.apiEstado('2026-12'), r = traer(a).anterior;
+  assert.deepEqual(r.bancos.map(b => b.monto), [300]);
+  assert.deepEqual(r.dudas.map(x => [x.fila.monto, x.pago.monto, x.parece]), [[505, 500, true]]);
+  assert.deepEqual(r.sueltos.map(x => x.monto), [400]);
+  let d = a.apiRevisar({ iguales: r.dudas.map(x => [x.fila.clave, x.pago.clave]), bancos: [r.bancos[0].clave], sumar: [r.sueltos[0].clave], mes: '2026-12' });
+  assert.equal(d.sale, 300 + 250 + 20 + 100 + 250 + 0 + 7000);
+  assert.ok(d.anterior.revisado && !d.anterior.dudas.length);
+  // Avisar que no era el mismo devuelve el pago a como estaba.
+  const m = d.movimientos.find(x => x.unidoViejo && x.monto === 1200);
+  d = a.apiDistintos({ clave: m.clave, mes: '2026-12' });
+  assert.equal(d.sale, 1200 - 900 + 250 + 20 + 100 + 250 + 7000);
+  d = a.apiRevisar({ deshacer: true, mes: '2026-12' });
+  assert.equal(d.sale, antes.sale);
+  assert.equal(d.entra, antes.entra);
+  assert.equal(d.anterior, null);
+  assert.deepEqual(d.movimientos, antes.movimientos);
+});
+
+test('app anterior: respeta el saldo en cero y lo que se marca como cuenta propia', async () => {
+  const a = await conViejos();
+  a.apiEmpezar({ desde: '2026-12-27T10:00', preguntas: true, saldo: true });
+  const d = traer(a);
+  assert.ok(Object.values(d.saldos).every(x => !x));
+  const alquiler = a.apiEstado('2026-12').movimientos.find(x => x.divide && x.categoria === 'alquiler');
+  assert.equal(alquiler.miMonto, 225);
+  const m = a.apiEstado('2026-12').movimientos.find(x => x.unidoViejo && x.monto === 1200), antes = a.apiEstado('2026-12').sale;
+  assert.equal(a.apiCategorizar({ clave: m.clave, categoria: 'propio', mes: '2026-12' }).sale, antes, 'la fila pasa a sumar y la transferencia deja de hacerlo');
 });

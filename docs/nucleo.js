@@ -394,6 +394,7 @@ function reglas_(cuenta) {
 }
 
 function categorizarTodo_(movs, cuenta) {
+  unirViejos_(movs, cuenta);
   unirAMano_(movs, cuenta);
   marcarPagos_(movs, cuenta);
   const reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo, personas = leer_('personas'), mes = dia_(ahora_()).slice(0, 7), divididos = divididos_(movs, cuenta);
@@ -509,6 +510,7 @@ function apiPartir(d) {
  * personas: { id, nombre, regla: 'ingresos' | 'mitades' | 'fijo', miIngreso, miMoneda, suIngreso, suMoneda, miPorcentaje, categorias, desde, oculta }
  * movimiento.reparto, si se comparte:
  *   { persona, parte }           "parte" es la fracción que paga la dueña de la app
+ *   "fija": la fracción viene de la app anterior y no cambia
  *   { persona, monto }           un monto escrito a mano: lo que paga la dueña de la app. Sin persona, el resto lo paga alguien que no está cargado
  *   { persona, devuelve: true }  dinero que entra porque la otra persona devolvió su parte, o que sale para pagarle la propia
  *   { persona, devuelve: true, deuda: true }  un préstamo o una deuda que no se divide: "sale" si me deben, "entra" si debo
@@ -556,6 +558,7 @@ function aplicarSueldo_() {
   recalcular_();
 }
 function miMonto_(m) {
+  if (m.resta) return redondear_(miMonto_(sinResta_(m)) - m.monto);
   if (m.tipo !== 'sale' || !m.reparto) return m.monto;
   if (m.reparto.monto !== undefined) return Math.min(m.reparto.monto, m.monto);
   return m.reparto.parte === undefined ? m.monto : redondear_(m.monto * m.reparto.parte);
@@ -587,7 +590,7 @@ function repartir_(m, regla, personas, mes) {
   actualizarParte_(m.reparto, suMes, personas, mes);
 }
 function actualizarParte_(reparto, suMes, personas, mes) {
-  if (suMes < mes || !reparto || reparto.parte === undefined) return;
+  if (suMes < mes || !reparto || reparto.fija || reparto.parte === undefined) return;
   const p = personas.filter(x => x.id === reparto.persona && !x.oculta)[0];
   if (p) reparto.parte = parte_(p);
 }
@@ -596,7 +599,7 @@ function actualizarParte_(reparto, suMes, personas, mes) {
 const pagoOtro_ = m => (m.pago ? m.pago === 'otro' : !!m.ajeno);
 function compartido_(movs, personas) {
   return personas.map(p => {
-    const suyos = movs.filter(m => m.estado === 'ok' && m.moneda === 'ARS' && m.reparto && m.reparto.persona === p.id);
+    const suyos = movs.map(sinResta_).filter(m => m.estado === 'ok' && m.moneda === 'ARS' && m.reparto && m.reparto.persona === p.id);
     const gastos = suyos.filter(m => m.tipo === 'sale' && clase_(m) === 'gasto');
     const total = redondear_(gastos.reduce((s, m) => s + m.monto, 0));
     const suyas = gastos.filter(pagoOtro_), pago = redondear_(suyas.reduce((s, m) => s + m.monto, 0));
@@ -697,7 +700,7 @@ function unirAMano_(movs, cuenta) {
   mios.forEach(m => { porClave[m.clave] = m; });
   const reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo;
   const propia = o => (o.origen === 'manual' ? o.categoria : clasificar_(o, reglas, sueldo)[0]) === 'propio' && !(o.reparto && o.reparto.devuelve);
-  mios.filter(m => m.fuente === 'mano' && m.pago !== 'otro').forEach(m => {
+  mios.filter(m => m.fuente === 'mano' && m.pago !== 'otro' && !m.viejo).forEach(m => {
     // El de Mercado Pago cambió de forma (por ejemplo, del reporte a la consulta): se busca de nuevo.
     if (m.unidoA && (!porClave[m.unidoA] || porClave[m.unidoA].estado === 'anulado')) { m.estado = 'ok'; m.unidoA = ''; }
     if (m.unidoA && m.categoria !== 'propio' && propia(porClave[m.unidoA])) {
@@ -710,7 +713,7 @@ function unirAMano_(movs, cuenta) {
     const mismoLado = (x, y) => { const corte = y.reparto ? saldoCero_(y.reparto.persona) : ''; return anterior_(x, corte) === anterior_(y, corte); };
     const sirve = o => (m.categoria === 'propio' ? /transfer|fund|payout|withdraw/.test(o.operacion) : !propia(o));
     const lejos = o => Math.abs(new Date(dia_(o.fecha)) - new Date(dia_(m.fecha))) / 864e5;
-    const o = mios.filter(x => x.fuente !== 'mano' && x.estado === 'ok' && !x.mano && x.tipo === m.tipo && x.moneda === 'ARS' && x.monto === m.monto && sirve(x) && mismoLado(x, m) &&
+    const o = mios.filter(x => x.fuente !== 'mano' && x.estado === 'ok' && !x.mano && !x.deViejo && x.tipo === m.tipo && x.moneda === 'ARS' && x.monto === m.monto && sirve(x) && mismoLado(x, m) &&
       !/^(impuesto|comision|rendimiento)$/.test(x.operacion) && (m.distintos || []).indexOf(x.clave) < 0 && lejos(x) <= 3).sort((a, b) => lejos(a) - lejos(b))[0];
     if (!o) return;
     m.estado = 'anulado';
@@ -731,12 +734,251 @@ function apiDistintos(d) {
     guardar_('movimientos', movs);
     return apiEstado(d.mes);
   }
-  const o = movs.filter(x => x.cuenta === cuenta && x.clave === d.clave)[0], m = o && movs.filter(x => x.cuenta === cuenta && x.clave === o.mano)[0];
+  const o = movs.filter(x => x.cuenta === cuenta && x.clave === d.clave)[0], m = o && movs.filter(x => x.cuenta === cuenta && x.clave === o.mano)[0], filas = o && o.deViejo ? movs.filter(x => x.cuenta === cuenta && x.viejo && x.unidoA === o.clave) : [];
+  if (filas.length) {
+    filas.forEach(x => { x.distintos = (x.distintos || []).concat(o.clave); x.unidoA = ''; });
+    dejarComoEstaba_(o);
+    categorizarTodo_(movs, cuenta);
+    guardar_('movimientos', movs);
+    return apiEstado(d.mes);
+  }
   if (!m) throw new Error('No encontré ese movimiento.');
   m.distintos = (m.distintos || []).concat(o.clave);
   m.estado = 'ok';
   m.unidoA = '';
   Object.assign(o, { mano: '', nota: '', categoria: '', origen: '', reparto: null, origenReparto: '' });
+  categorizarTodo_(movs, cuenta);
+  guardar_('movimientos', movs);
+  return apiEstado(d.mes);
+}
+
+// ---------------------------------------------------------------- Datos de la app anterior
+
+/*
+ * Dos archivos: los gastos (paid_by, split_snapshot) y los pagos entre los dos (from_user, to_user).
+ * Cada fila queda como un movimiento cargado a mano con "viejo". En cada lectura se busca su pareja en Mercado Pago:
+ *   con pareja       cuenta el de Mercado Pago con la división de la fila. "deViejo" guarda cómo estaba, para deshacer.
+ *   servicio         suma como gasto: se pagó desde otro banco.
+ *   de antes         si Mercado Pago no tiene datos de esa fecha, suma como gasto.
+ *   el resto         ya está en el historial con otro monto: no suma, solo descuenta la parte de la otra persona ("resta").
+ */
+const SERVICIOS = ['alquiler', 'expensas', 'luz', 'gas', 'agua', 'internet', 'tgi', 'seguro'];
+const DE_ANTES = { rent: 'alquiler', buildingfees: 'expensas', rentinsurance: 'seguro', electricity: 'luz', gas: 'gas', water: 'agua', internet: 'internet', tgi: 'tgi', groceries: 'super', transport: 'transporte', home: 'hogar', health: 'salud', entertainment: 'ocio', services: 'casa' };
+// Lo que se escribe a mano para acordarse, que no es el nombre de un comercio.
+const PALABRAS_A_MANO = [
+  ['mascotas', 'vacuna|veterinari[oa]|perr[oa]s?|gat[oa]s?|mascotas?'], ['uber', 'uber|taxi'], ['salud', 'gimnasio|farmacia|remedios?'], ['personas', 'regalos?'],
+  ['comida', 'pizzas?|helados?|ramen|asado|hamburguesas?|almuerzo|cena|merienda|panaderia|cafeteria|postre|nuggets|chipa'],
+  ['super', 'super|supermercado|chinos?|coto|leche|quesos?|huevos|papas|papitas|fideos|arroz|atun|jabon|jabones|papel|limpiapisos|galletas|galletitas|manzanas|pollo|kiosko|kiosco|chicles|sprite'],
+].map(([cat, palabras]) => [cat, new RegExp('(^| )(' + palabras + ')( |$)')]);
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function categoriaVieja_(f) {
+  const fija = DE_ANTES[normal_(f.category).replace(/ /g, '')], t = normal_(f.description);
+  if (fija === 'transporte' && /(^| )uber( |$)/.test(t)) return 'uber';
+  if (fija) return fija;
+  const c = PALABRAS_A_MANO.concat(PALABRAS).filter(([, re]) => re.test(t))[0];
+  return c ? c[0] : 'otros';
+}
+/** "queso 19 septiembre", "coto 24/09": el día verdadero suele estar en la descripción. */
+function diaEscrito_(texto, dia) {
+  const t = String(texto || '').toLowerCase(), con = /(?:^|\D)(\d{1,2})(?:\s+de)?\s+([a-z]{3,10})/g, anio = Number(dia.slice(0, 4));
+  let d, mes, m = /(?:^|\D)(\d{1,2})\/(\d{1,2})(?:\D|$)/.exec(t);
+  if (m) { d = Number(m[1]); mes = Number(m[2]); }
+  while (!mes && (m = con.exec(t))) { const i = MESES_LARGOS.findIndex(x => x === m[2] || x.slice(0, 3) === m[2] || (m[2] === 'sept' && x === 'septiembre')); if (i >= 0) { d = Number(m[1]); mes = i + 1; } }
+  if (!mes || mes > 12 || !d || d > 31) return '';
+  const r = a => a + '-' + ('0' + mes).slice(-2) + '-' + ('0' + d).slice(-2);
+  return isNaN(Date.parse(r(anio))) ? '' : r(anio) <= dia ? r(anio) : r(anio - 1);
+}
+const DEUDA_VIEJA = /ajuste (de )?deuda/;
+
+function apiAnterior_(filas, d) {
+  if (esEjemplo_()) throw new Error('Sal de los datos inventados primero.');
+  const pagos = 'from_user' in filas[0], guardado = JSON.parse(prop_('ANTERIOR') || '{}');
+  const nombres = [].concat(...filas.map(f => (pagos ? [f.from_user, f.to_user] : [f.paid_by]))).filter((x, i, l) => x && l.indexOf(x) === i);
+  const yo = d.yo || guardado.yo;
+  const personas = leer_('personas').filter(p => !p.oculta);
+  if (!personas.length) throw new Error('Primero agrega en Compartido a la persona con la que compartes.');
+  if (nombres.indexOf(yo) < 0) return Object.assign(apiEstado(d.mes), { quienEres: nombres });
+  const otro = nombres.filter(n => n !== yo)[0], unida = prop_('PERSONA_UNIDA');
+  const p = personas.filter(x => normal_(x.nombre) === normal_(otro))[0] || personas.filter(x => x.id === unida)[0] || personas[0];
+  const cuenta = cuenta_(), movs = leer_('movimientos'), ya = {}, nuevas = [], hoy = dia_(ahora_());
+  movs.forEach(m => { if (m.cuenta === cuenta) ya[m.clave] = true; });
+  const poner = (f, x) => {
+    const t = Date.parse(String(f.created_at).replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')) || Date.parse(f.date + 'T15:00:00Z');
+    const clave = 'm:' + t.toString(36).padStart(8, '0') + 'v' + normal_(f.id).replace(/ /g, '').slice(0, 14) + (x.sufijo || ''), monto = redondear_(Number(f.amount_ars));
+    if (ya[clave] || !/^\d{4}-\d\d-\d\d$/.test(f.date) || f.date > hoy || !((x.monto || monto) > 0)) return;
+    ya[clave] = true;
+    nuevas.push(Object.assign({ cuenta: cuenta, clave: clave, moneda: 'ARS', rubro: '', contraparte: '', operacion: 'mano', estado: 'ok', fuente: 'mano', detalle: 'si', nota: '', fecha: f.date + 'T15:00:00.000Z', monto: monto, pago: '', medio: 'otro', origen: 'manual', origenReparto: 'manual' }, x, { viejo: { escrito: diaEscrito_(x.descripcion, f.date), segura: !!DE_ANTES[normal_(f.category).replace(/ /g, '')] }, sufijo: undefined }));
+  };
+  if (pagos) {
+    filas.forEach(f => poner(f, { tipo: f.from_user === yo ? 'sale' : 'entra', categoria: 'propio', descripcion: (f.from_user === yo ? 'Pago a ' : 'Pago de ') + p.nombre, reparto: { persona: p.id, devuelve: true } }));
+  } else {
+    // Lo que se escribe igual que lo de una categoría clara va a esa: por ejemplo, el nombre de la mascota.
+    const veces = {}, suelta = t => normal_(t).split(' ').filter((w, i, l) => w.length > 3 && l.indexOf(w) === i), cat = filas.map(categoriaVieja_);
+    filas.forEach((f, i) => { if (cat[i] !== 'otros') suelta(f.description).forEach(w => { veces[w] = veces[w] || { n: 0 }; veces[w].n++; veces[w][cat[i]] = (veces[w][cat[i]] || 0) + 1; }); });
+    filas.forEach((f, i) => {
+      if (cat[i] !== 'otros') return;
+      suelta(f.description).forEach(w => { const v = veces[w]; if (v && v.n >= 3) Object.keys(v).forEach(c => { if (c !== 'n' && v[c] >= v.n * 0.8) cat[i] = c; }); });
+    });
+    const alquileres = filas.filter((f, i) => cat[i] === 'alquiler' && !/expensas/i.test(f.description)).sort((a, b) => (a.date < b.date ? 1 : -1));
+    filas.forEach((f, i) => {
+      let split = {};
+      try { split = JSON.parse(f.split_snapshot); } catch (e) { /* sin división: es todo de quien pagó */ }
+      const mio = f.paid_by === yo, parte = yo in split ? Math.min(1, Math.max(0, Number(split[yo]) || 0)) : mio ? 1 : 0, deuda = DEUDA_VIEJA.test(normal_(f.description));
+      if (mio ? deuda && parte === 1 : !parte) return; // no cambia nada
+      const base = { tipo: 'sale', categoria: cat[i], descripcion: texto_(f.description).slice(0, 60).replace(/^./, x => x.toUpperCase()) || categoria_(cat[i]).nombre, pago: mio ? '' : 'otro', reparto: mio && parte === 1 ? null : { persona: p.id, parte: parte, fija: true } };
+      if (deuda && parte === (mio ? 0 : 1)) return poner(f, Object.assign(base, { tipo: mio ? 'sale' : 'entra', pago: '', categoria: 'propio', reparto: { persona: p.id, devuelve: true, deuda: true } }));
+      // Alquiler y expensas en una sola fila: se separan con el último alquiler conocido.
+      const previo = /alquiler/i.test(f.description) && /expensas/i.test(f.description) && !SERVICIOS.includes(DE_ANTES[normal_(f.category).replace(/ /g, '')]) && alquileres.filter(a => a.date < f.date && Number(a.amount_ars) < Number(f.amount_ars))[0];
+      if (previo) {
+        const alq = redondear_(Number(previo.amount_ars));
+        poner(f, Object.assign({}, base, { sufijo: 'a', categoria: 'alquiler', descripcion: 'Alquiler', monto: alq }));
+        poner(f, Object.assign({}, base, { sufijo: 'b', categoria: 'expensas', descripcion: 'Expensas', monto: redondear_(Number(f.amount_ars) - alq) }));
+      } else poner(f, base);
+    });
+  }
+  const todos = movs.concat(nuevas);
+  ponerProp_('ANTERIOR', JSON.stringify({ yo: yo }));
+  categorizarTodo_(todos, cuenta);
+  guardar_('movimientos', todos);
+  return Object.assign(apiEstado(d.mes), { importados: nuevas.length, deAntes: pagos ? 'pagos' : 'gastos' });
+}
+
+function dejarComoEstaba_(o) { Object.assign(o, o.deViejo); delete o.deViejo; }
+/** Qué tan lejos están la fila y el pago de Mercado Pago, o -1 si no pueden ser el mismo. Casi siempre se anotaba el mismo día o después. */
+function lejosDe_(m, o) {
+  const dia = dia_(o.fecha), d = Math.round((Date.parse(dia_(m.fecha)) - Date.parse(dia)) / 864e5), e = m.viejo.escrito && Math.abs(Date.parse(m.viejo.escrito) - Date.parse(dia)) / 864e5;
+  if (m.viejo.escrito) return e <= 3 ? e : -1;
+  return d >= -3 && d <= 10 ? (d < 0 ? -2 * d : d) : -1;
+}
+/** ¿"o" podría ser el pago de esta fila? Sin mirar el monto ni la fecha. */
+function sirveViejo_(m, o) {
+  if (o.viejo || o.estado !== 'ok' || o.moneda !== 'ARS' || o.mano || o.deViejo || (m.distintos || []).indexOf(o.clave) >= 0 || /^(impuesto|comision|rendimiento)$/.test(o.operacion)) return false;
+  if (o.fuente === 'mano') return o.tipo === m.tipo && pagoOtro_(o) === pagoOtro_(m) && !(o.reparto && o.reparto.devuelve) === !(m.reparto && m.reparto.devuelve);
+  if (m.pago === 'otro' || o.tipo !== m.tipo) return false;
+  if (m.reparto && m.reparto.devuelve) return esTransferencia_(o) || o.operacion === 'account_fund';
+  return !(o.reparto && o.reparto.devuelve);
+}
+function unirViejos_(movs, cuenta) {
+  const mios = movs.filter(m => m.cuenta === cuenta), viejos = mios.filter(m => m.viejo), porClave = {};
+  if (!viejos.length) return;
+  mios.forEach(m => { porClave[m.clave] = m; });
+  const reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo;
+  viejos.filter(m => m.unidoA).forEach(m => {
+    const o = porClave[m.unidoA], devuelve = m.reparto && m.reparto.devuelve;
+    // La persona avisó que era para una cuenta suya: el gasto se pagó después, desde el otro banco.
+    const propia = o && !devuelve && !o.partes && o.categoria === 'propio' && !(o.reparto && o.reparto.devuelve);
+    if (o && o.estado !== 'anulado' && !propia) return;
+    if (propia) { m.viejo.entero = true; m.distintos = (m.distintos || []).concat(o.clave); delete o.deViejo; }
+    m.unidoA = '';
+  });
+  const libres = () => viejos.filter(m => !m.unidoA);
+  const juntar = (o, filas) => {
+    const m = filas[0];
+    filas.forEach(x => { x.unidoA = o.clave; });
+    if (o.fuente === 'mano') return; // ya lo había cargado en esta app: queda como lo puso
+    o.deViejo = { categoria: o.categoria, origen: o.origen, nota: o.nota, reparto: o.reparto, origenReparto: o.origenReparto, partes: o.partes || null };
+    if (o.partes) return;
+    const suya = o.origen === 'manual' ? o.categoria : clasificar_(o, reglas, sueldo)[0], util = suya && suya !== 'propio';
+    if (filas.length > 1) {
+      Object.assign(o, { partes: filas.map(x => ({ nombre: x.descripcion, categoria: x.categoria, monto: x.monto, reparto: x.reparto })), categoria: m.categoria, origen: 'manual', nota: '', reparto: null, origenReparto: 'manual' });
+    } else if (m.reparto && m.reparto.devuelve) {
+      Object.assign(o, { categoria: 'propio', origen: 'manual', reparto: m.reparto, origenReparto: 'manual' });
+    } else {
+      if (!(util && (o.origen === 'manual' || !m.viejo.segura || (m.categoria === 'transporte' && /^(uber|colectivo)$/.test(suya))))) { o.categoria = m.categoria; }
+      else o.categoria = suya;
+      o.origen = 'manual';
+      if (!o.nota && GENERICAS.test(normal_(o.descripcion))) o.nota = m.descripcion;
+      if (!o.reparto) { o.reparto = m.reparto; o.origenReparto = 'manual'; }
+    }
+  };
+  // Mismo monto. Primero las parejas más cercanas en el tiempo.
+  const parejas = [];
+  libres().forEach(m => {
+    const margen = m.reparto && m.reparto.devuelve ? Math.max(1, m.monto * 0.002) : 1;
+    mios.forEach(o => {
+      if (Math.abs(o.monto - m.monto) > margen || !sirveViejo_(m, o)) return;
+      const d = lejosDe_(m, o);
+      if (d >= 0) parejas.push({ m: m, o: o, d: d + Math.abs(o.monto - m.monto) / 10 });
+    });
+  });
+  const tomado = {};
+  parejas.sort((a, b) => a.d - b.d).forEach(x => { if (x.m.unidoA || tomado[x.o.clave]) return; tomado[x.o.clave] = true; juntar(x.o, [x.m]); });
+  // Una transferencia por dos servicios anotados el mismo día, como alquiler y expensas.
+  const servicios = libres().filter(m => m.pago !== 'otro' && SERVICIOS.includes(m.categoria));
+  servicios.forEach((a, i) => servicios.slice(i + 1).forEach(b => {
+    if (a.unidoA || b.unidoA || a.fecha !== b.fecha) return;
+    const o = mios.filter(x => esTransferencia_(x) && x.fuente !== 'mano' && Math.abs(x.monto - a.monto - b.monto) <= 1 && sirveViejo_(a, x) && sirveViejo_(b, x) && lejosDe_(a, x) >= 0).sort((x, y) => lejosDe_(a, x) - lejosDe_(a, y))[0];
+    if (o) juntar(o, a.monto >= b.monto ? [a, b] : [b, a]);
+  }));
+  // Un "gasto" grande de la otra persona que es todo mío y entró como transferencia: me pasó la plata. Lo que pagué con ella ya cuenta.
+  libres().filter(m => m.pago === 'otro' && m.reparto.parte === 1 && m.monto >= 50000).forEach(m => {
+    const o = mios.filter(x => x.tipo === 'entra' && x.estado === 'ok' && x.moneda === 'ARS' && x.fuente !== 'mano' && !x.mano && !x.deViejo && esTransferencia_(x) && !(x.reparto && x.reparto.devuelve) && (m.distintos || []).indexOf(x.clave) < 0 && x.monto >= m.monto - 1 && x.monto <= m.monto * 1.01 && Math.abs(dias_(dia_(x.fecha), dia_(m.fecha)) - 1) <= 2)[0];
+    if (!o) return;
+    m.unidoA = o.clave;
+    o.deViejo = { categoria: o.categoria, origen: o.origen, nota: o.nota, reparto: o.reparto, origenReparto: o.origenReparto, partes: null };
+    Object.assign(o, { categoria: 'propio', origen: 'manual', nota: o.nota || m.descripcion, reparto: { persona: m.reparto.persona, devuelve: true, deuda: true }, origenReparto: 'manual' });
+  });
+  const primero = desdeCuando_(mios);
+  viejos.forEach(m => {
+    m.resta = !m.unidoA && !m.viejo.entero && m.pago !== 'otro' && !(m.reparto && m.reparto.devuelve) && !SERVICIOS.includes(m.categoria) && !!primero && dia_(m.fecha) >= primero;
+    m.estado = m.unidoA || (m.resta && !m.reparto) ? 'anulado' : 'ok';
+  });
+}
+/** El primer día del que hay datos de Mercado Pago. */
+function desdeCuando_(mios) { return mios.filter(m => m.fuente !== 'mano' && m.estado !== 'anulado').map(m => dia_(m.fecha)).sort()[0] || ''; }
+function sinResta_(m) { return m.resta ? Object.assign({}, m, { resta: false }) : m; }
+
+/** Lo que falta confirmar: montos parecidos, y qué transferencias fueron a la cuenta con la que se pagan los servicios. */
+function anteriorEstado_(movs, reglas) {
+  const viejos = movs.filter(m => m.viejo);
+  if (!viejos.length || esEjemplo_()) return null;
+  const libres = viejos.filter(m => !m.unidoA && m.pago !== 'otro' && !m.viejo.entero && !(m.reparto && m.reparto.devuelve)), pares = [], usados = {};
+  const ver = m => ({ clave: m.clave, dia: dia_(m.fecha), monto: m.monto, nombre: nombre_(m, reglas) });
+  libres.filter(m => m.reparto || SERVICIOS.includes(m.categoria)).forEach(m => movs.forEach(o => {
+    const dif = Math.abs(o.monto - m.monto) / m.monto;
+    if (dif > 0.04 || o.fuente === 'mano' || o.partes || !sirveViejo_(m, o)) return;
+    const d = lejosDe_(m, o), distinta = o.categoria && m.categoria !== 'otros' && o.categoria !== m.categoria && !/^(otros|propio|super|comida)$/.test(o.categoria);
+    if (d >= 0 && d <= 5 && !distinta) pares.push({ m: m, o: o, n: d + dif * 100 });
+  }));
+  const dudas = [];
+  pares.sort((a, b) => a.n - b.n).forEach(x => { if (usados[x.m.clave] || usados[x.o.clave]) return; usados[x.m.clave] = usados[x.o.clave] = true; dudas.push({ fila: ver(x.m), pago: ver(x.o), parece: !SERVICIOS.includes(x.m.categoria) }); });
+  // Los servicios que suman como gasto salieron de otra cuenta: la transferencia que la cargó no tiene que sumar también.
+  const primero = desdeCuando_(movs), serv = viejos.filter(m => !m.unidoA && m.estado === 'ok' && m.pago !== 'otro' && SERVICIOS.includes(m.categoria) && dia_(m.fecha) >= primero), meses = {};
+  serv.forEach(m => { const k = dia_(m.fecha).slice(0, 7); meses[k] = (meses[k] || 0) + m.monto; });
+  const total = Object.keys(meses).reduce((s, k) => s + meses[k], 0), medio = total / (Object.keys(meses).length || 1), maximo = Math.max(0, ...Object.keys(meses).map(k => meses[k])), ultimo = serv.map(m => dia_(m.fecha)).sort().pop();
+  const bancos = !serv.length ? [] : movs.filter(o => o.tipo === 'sale' && o.estado === 'ok' && /payout|withdraw/.test(o.operacion) && !o.deViejo && !o.mano && !o.partes && !usados[o.clave] && o.categoria !== 'propio' && o.origen !== 'manual' && !(o.reparto && o.reparto.devuelve) && dia_(o.fecha) <= masDias_(ultimo, 15))
+    .sort((a, b) => b.monto - a.monto).map(o => Object.assign(ver(o), { parece: o.monto >= medio / 2 && o.monto <= maximo * 1.2 }));
+  const sueltos = viejos.filter(m => m.resta && m.reparto && !usados[m.clave]);
+  return {
+    revisado: !!JSON.parse(prop_('ANTERIOR') || '{}').revisado, total: viejos.length, unidos: viejos.filter(m => m.unidoA).length, sumados: viejos.filter(m => m.estado === 'ok' && !m.resta).length,
+    servicios: redondear_(total), dudas: dudas, bancos: bancos, sueltos: sueltos.map(ver),
+  };
+}
+
+/** Las respuestas de la revisión. iguales: [[fila, pago]], distintas: [[fila, pago]], bancos y sumar: claves. */
+function apiRevisar(d) {
+  const cuenta = cuenta_(), movs = leer_('movimientos'), porClave = {}, reglas = reglas_(cuenta), sueldo = ingresos_(cuenta).sueldo;
+  movs.forEach(m => { if (m.cuenta === cuenta) porClave[m.clave] = m; });
+  if (d.deshacer) {
+    movs.forEach(o => { if (o.cuenta === cuenta && o.deViejo) dejarComoEstaba_(o); });
+    ponerProp_('ANTERIOR', null);
+    const quedan = movs.filter(m => !(m.cuenta === cuenta && m.viejo));
+    categorizarTodo_(quedan, cuenta);
+    guardar_('movimientos', quedan);
+    return apiEstado(d.mes);
+  }
+  (d.distintas || []).forEach(([a, b]) => { const m = porClave[a]; if (m && m.viejo) m.distintos = (m.distintos || []).concat(b); });
+  // Dice que es el mismo: la fila toma el monto de Mercado Pago y se une como cualquier otra.
+  (d.iguales || []).forEach(([a, b]) => { const m = porClave[a], o = porClave[b]; if (m && o && m.viejo && !m.unidoA && sirveViejo_(m, o)) { m.monto = o.monto; m.viejo.escrito = dia_(o.fecha); } });
+  (d.sumar || []).forEach(a => { const m = porClave[a]; if (m && m.viejo) m.viejo.entero = true; });
+  (d.bancos || []).forEach(k => {
+    const o = porClave[k];
+    if (!o || o.deViejo || o.tipo !== 'sale') return;
+    o.deViejo = { categoria: o.categoria, origen: o.origen, nota: o.nota, reparto: o.reparto, origenReparto: o.origenReparto, partes: o.partes || null };
+    Object.assign(o, { categoria: 'propio', origen: 'manual', reparto: null, origenReparto: 'manual' });
+  });
+  ponerProp_('ANTERIOR', JSON.stringify(Object.assign(JSON.parse(prop_('ANTERIOR') || '{}'), { revisado: true })));
   categorizarTodo_(movs, cuenta);
   guardar_('movimientos', movs);
   return apiEstado(d.mes);
@@ -965,6 +1207,12 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 function gastosPorCategoria_(movs) {
   const r = {};
   movs.forEach(m => { if (clase_(m) === 'gasto') { const c = m.categoria || 'sin'; r[c] = redondear_((r[c] || 0) + miMonto_(m)); } });
+  // Un descuento de la app anterior puede superar lo que hay en su categoría: el resto se quita de las más grandes.
+  Object.keys(r).filter(c => r[c] < 0).forEach(c => {
+    let falta = -r[c];
+    delete r[c];
+    Object.keys(r).filter(k => r[k] > 0).sort((a, b) => r[b] - r[a]).forEach(k => { const x = Math.min(r[k], falta); r[k] = redondear_(r[k] - x); falta = redondear_(falta - x); });
+  });
   return r;
 }
 function nombre_(m, reglas) {
@@ -1252,18 +1500,20 @@ function apiEstado(mes) {
   const deMp = todos.filter(m => !ocultos[m.clave]), movs = deMp.concat(sueldos_(cuenta), ajenos_(deMp, ocultos));
   const limites = leer_('limites').filter(l => l.cuenta === cuenta);
   const personas = leer_('personas');
+  const unidos = {};
+  leer_('movimientos').forEach(m => { if (m.viejo && m.unidoA) unidos[m.unidoA] = true; });
   const delMes = entre_(movs, periodo), porCategoria = gastosPorCategoria_(delMes);
   return {
     mes: periodo.id, periodo: periodo, hoy: hoy, primerDia: deMp.map(m => dia_(m.fecha)).sort()[0] || hoy, cero: corte && dia_(corte), saldoCero: Object.keys(saldosCero_()).map(k => saldoCero_(k)).sort().map(c => c && dia_(c)).pop() || '',
     meses: movs.map(m => dia_(m.fecha).slice(0, 7)).concat(hoy.slice(0, 7)).filter((x, i, l) => l.indexOf(x) === i).sort(),
     entra: suma_(delMes.filter(m => clase_(m) === 'ingreso')),
     sale: suma_(delMes.filter(m => clase_(m) === 'gasto')),
-    saleCuenta: redondear_(delMes.filter(m => clase_(m) === 'gasto' && !pagoOtro_(m)).reduce((s, m) => s + m.monto, 0)),
+    saleCuenta: redondear_(delMes.filter(m => clase_(m) === 'gasto' && !pagoOtro_(m) && !m.resta).reduce((s, m) => s + m.monto, 0)),
     porCategoria: porCategoria,
     compartido: compartido_(delMes, personas),
     saldos: compartido_(movs.filter(m => !m.reparto || !anterior_(m, saldoCero_(m.reparto.persona))), personas).reduce((r, x) => Object.assign(r, { [x.id]: x.saldo }), {}),
     juntos: personas.some(p => !p.oculta) || delMes.some(m => m.reparto && m.reparto.persona) ? juntos_(movs, periodo, hoy, reglas) : null,
-    union: estadoUnion_(),
+    union: estadoUnion_(), anterior: anteriorEstado_(leer_('movimientos').filter(m => m.cuenta === cuenta), reglas),
     conclusiones: conclusiones_(movs, periodo, hoy, reglas),
     acumulado: dias_(periodo.desde, periodo.hasta) <= 62 ? acumulado_(movs, periodo, hoy) : null,
     porMes: dias_(periodo.desde, periodo.hasta) > 62 ? porMes_(delMes) : [],
@@ -1272,7 +1522,7 @@ function apiEstado(mes) {
     miSueldo: miSueldo_(), cambio: cambio_(),
     movimientos: delMes.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0)).map(m => ({
       clave: m.clave, dia: dia_(m.fecha), tipo: m.tipo, monto: m.monto, moneda: m.moneda, nombre: nombre_(m, reglas),
-      categoria: m.categoria, origen: m.origen, estado: m.estado, leyendo: m.detalle === 'falta', recordable: !!llave_(m), calculado: !!m.calculado, ajeno: !!m.ajeno, pagoOtro: pagoOtro_(m), anotado: m.anotado || '', aMano: m.fuente === 'mano', medio: m.medio || '', unido: !!m.mano, divide: m.divide || '', entero: m.entero || 0, eleccion: eleccion_(m.reparto), banco: /payout|withdraw/.test(m.operacion),
+      categoria: m.categoria, origen: m.origen, estado: m.estado, leyendo: m.detalle === 'falta', recordable: !!llave_(m), calculado: !!m.calculado, ajeno: !!m.ajeno, pagoOtro: pagoOtro_(m), anotado: m.anotado || '', aMano: m.fuente === 'mano', medio: m.medio || '', resta: !!m.resta, unido: !!m.mano, unidoViejo: !!m.deViejo && unidos[m.clave] === true, divide: m.divide || '', entero: m.entero || 0, eleccion: eleccion_(m.reparto), banco: /payout|withdraw/.test(m.operacion),
       miMonto: miMonto_(m), reparto: m.reparto || null, clase: clase_(m), con: m.reparto ? (personas.filter(p => p.id === m.reparto.persona)[0] || {}).nombre || '' : '',
     })),
     preguntas: preguntas_(movs.filter(m => !anterior_(m, corte)), reglas, divididos_(enteros, cuenta)),
@@ -1289,7 +1539,7 @@ function apiEstado(mes) {
 
 /** El mismo resumen, mirando solo lo que comparten y con el monto entero en lugar de la parte de cada uno. */
 function juntos_(movs, periodo, hoy, reglas) {
-  const suyos = movs.filter(m => m.reparto && m.reparto.persona && !m.reparto.devuelve && clase_(m) === 'gasto').map(m => Object.assign({}, m, { reparto: null, pago: pagoOtro_(m) ? 'otro' : 'yo' }));
+  const suyos = movs.filter(m => m.reparto && m.reparto.persona && !m.reparto.devuelve && clase_(m) === 'gasto').map(m => Object.assign({}, m, { resta: false, reparto: null, pago: pagoOtro_(m) ? 'otro' : 'yo' }));
   const delMes = entre_(suyos, periodo), largo = dias_(periodo.desde, periodo.hasta) > 62;
   return {
     sale: suma_(delMes), cuantos: delMes.length, porCategoria: gastosPorCategoria_(delMes), conclusiones: conclusiones_(suyos, periodo, hoy, reglas, true),
@@ -1447,6 +1697,7 @@ async function apiGuardarClave(clave) {
  */
 function apiImportar(d) {
   const filas = csv_(String(d.texto || ''));
+  if (filas.length && 'amount_ars' in filas[0] && ('paid_by' in filas[0] || 'from_user' in filas[0])) return apiAnterior_(filas, d);
   if (!filas.length || !('SOURCE_ID' in filas[0]) || !('TRANSACTION_AMOUNT' in filas[0])) throw new Error('Ese archivo no sirve. Elige el reporte "Todas las transacciones" en formato CSV.');
   const deNombre = /settlement-report-(\d+)-/.exec(d.nombre || '');
   const cuenta = String(filas[0].USER_ID || (deNombre && deNombre[1]) || prop_('CUENTA') || '');
