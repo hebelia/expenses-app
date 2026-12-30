@@ -202,7 +202,7 @@ async function misCompartidos_(u) {
       dato.v = m.tipo;
       if (m.reparto.deuda) Object.assign(dato, { p: 1, n: nombre_(m, reglas).slice(0, 80) });
     }
-    else if (m.tipo === 'sale' && clase_(m) === 'gasto') Object.assign(dato, { n: nombre_(m, reglas).slice(0, 80), c: m.categoria, s: miMonto_(m) });
+    else if (m.tipo === 'sale' && clase_(m) === 'gasto') Object.assign(dato, { n: nombre_(m, reglas).slice(0, 80), c: m.categoria, s: miMonto_(m) }, deQue_(m.categoria));
     else continue;
     salen[await hex_(u.ficha + m.clave)] = JSON.stringify(dato);
   }
@@ -229,7 +229,7 @@ async function hacerUnion_() {
   try {
     aplicarSueldo_();
     // Las versiones anteriores no entendían todo lo que llega: se trae de nuevo una vez.
-    if (u.formato !== 2) { guardar_('ajenos', []); if (!anotar({ desde: 0, formato: 2 })) return; }
+    if (u.formato !== 3) { guardar_('ajenos', []); if (!anotar({ desde: 0, formato: 3 })) return; }
     for (let seguir = true; seguir;) {
       const d = await base_(u, 'mg_traer', { p_ficha: ficha, p_desde: u.desde });
       if (!d.otro) { anotar({ ultima: ahora_().toISOString(), falla: null, error: null }); return; }
@@ -270,12 +270,23 @@ async function hacerUnion_() {
   }
 }
 
+/** Una categoría creada por la persona viaja con su nombre, así el otro móvil la conoce. */
+function deQue_(id) { const c = categoria_(id); return c && c.propia ? { k: [c.nombre, c.icono, c.color] } : {}; }
+/** La categoría de aquí para un gasto que llega: por su id, por su nombre o creándola. */
+function categoriaAjena_(x) {
+  const c = categoria_(x.c), nombre = Array.isArray(x.k) ? texto_(x.k[0]).slice(0, 30) : '';
+  if (c && c.clase === 'gasto') return c.id;
+  if (!nombre || !/^c[a-z0-9]{6,20}$/.test(x.c || '')) return 'otros';
+  const igual = categorias_().filter(o => o.clase === 'gasto' && normal_(o.nombre) === normal_(nombre))[0];
+  if (igual) return igual.id;
+  guardarPropias_(categorias_().filter(o => o.propia).concat({ id: x.c, nombre: nombre, icono: icono_(x.k[1]), color: color_(x.k[2]) }));
+  return x.c;
+}
 /** Lo que llega de afuera se revisa antes de guardarlo. */
 function ajeno_(id, x) {
   const monto = Math.max(0, numero_(x.m)), a = { id: id, dia: /^\d{4}-\d\d-\d\d$/.test(x.d) ? x.d : dia_(ahora_()), monto: monto, momento: x.t ? iso_(x.t) : '' };
   if (x.v) return Object.assign(a, { devuelve: x.v === 'sale' ? 'entra' : 'sale', efectivo: !!x.e, deuda: !!x.p, nombre: x.p ? texto_(x.n).slice(0, 80) : '' });
-  const c = categoria_(x.c);
-  return Object.assign(a, { nombre: texto_(x.n).slice(0, 80) || 'Gasto', categoria: c && c.clase === 'gasto' ? c.id : 'otros', suya: Math.min(monto, Math.max(0, numero_(x.s))), pagueYo: !!x.o });
+  return Object.assign(a, { nombre: texto_(x.n).slice(0, 80) || 'Gasto', categoria: categoriaAjena_(x), suya: Math.min(monto, Math.max(0, numero_(x.s))), pagueYo: !!x.o });
 }
 
 // ---------------------------------------------------------------- Para la pantalla

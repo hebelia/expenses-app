@@ -31,7 +31,7 @@ async function movil(yo, pagos, sinMp) {
     return [p.cuerpo ? 201 : 404, '{}'];
   });
   const reloj = { t: '2026-12-27T15:00:00Z' };
-  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, apiAjustes, apiMano, apiManoBorrar, apiPago, apiPartir, apiEmpezar, apiDistintos, apiSueldo, apiSueldoMes, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
+  const a = new Function('Movil', 'reloj', codigo + ';ahora_ = () => new Date(reloj.t); return { sincronizar, sincronizarUnion_, apiEstado, apiCategorizar, apiGuardarClave, apiPersona, apiInvitar, apiUnirse, apiSeparar, apiAjustes, apiMano, apiManoBorrar, apiPago, apiPartir, apiEmpezar, apiCategoria, apiLimite, separarCategorias_, categoria_, guardar_, ponerProp_, apiDistintos, apiSueldo, apiSueldoMes, leerInvitacion_, llavePublica_, ref_, union_, leer_ };')(g, reloj);
   a.conectar = async () => { await a.apiGuardarClave('APP_USR-' + String(yo).repeat(20)); await a.sincronizar(); };
   if (sinMp) a.apiAjustes({ sinMp: true }); else await a.conectar();
   return Object.assign(a, { g, reloj, pagos });
@@ -289,17 +289,30 @@ test('empezar de cero deja el saldo en 0 en los dos móviles', { skip: salta }, 
   assert.deepEqual(saldos(), [-6500, 6500]);
   a.reloj.t = b.reloj.t = '2026-12-27T17:00:00Z';
   const ventaB = b.apiEstado().sale;
-  a.apiEmpezar({ desde: '2026-12-27T13:00', gastos: true, saldo: true });
+  a.apiEmpezar({ desde: '2026-12-27T13:00', preguntas: true, saldo: true });
   await alDia();
   assert.deepEqual(saldos(), [0, 0]);
-  assert.equal(b.apiEstado().sale, ventaB, 'los gastos de la otra persona no se ocultan');
-  assert.equal(a.apiEstado().movimientos.length, 0);
+  assert.equal(b.apiEstado().sale, ventaB, 'los gastos no se tocan');
   // El mismo día, después del corte, y con el mismo monto que antes.
   b.apiPago({ persona: enB, monto: 9000, dia: '2026-12-27' });
   a.apiPago({ persona, monto: 20000, dia: '2026-12-27', deuda: true, quien: 'otro' });
   await alDia();
   assert.deepEqual(saldos(), [11000, -11000]);
-  a.apiEmpezar({ deshacer: true });
+  a.apiEmpezar({ deshacer: true, saldo: true });
   await alDia();
   assert.deepEqual(saldos(), [4500, -4500]);
+});
+
+test('una categoría propia llega con su nombre al otro móvil, y se une con una igual', { skip: salta }, async () => {
+  const { a, b, persona } = await unidos();
+  const alDia = async () => { await a.sincronizarUnion_(); await b.sincronizarUnion_(); };
+  const tenis = a.apiCategoria({ nombre: 'Tenis', icono: 'star', color: 'lima' }).creada, plantas = a.apiCategoria({ nombre: 'Plantas' }).creada;
+  const suya = b.apiCategoria({ nombre: 'plantas' }).creada;
+  a.apiMano({ monto: 100, dia: '2026-12-21', categoria: tenis, reparto: 'persona:' + persona });
+  a.apiMano({ monto: 200, dia: '2026-12-21', categoria: plantas, reparto: 'persona:' + persona });
+  a.apiMano({ monto: 300, dia: '2026-12-21', categoria: 'luz', reparto: 'persona:' + persona });
+  await alDia();
+  const e = b.apiEstado();
+  assert.deepEqual([e.porCategoria[tenis], e.porCategoria[suya], e.porCategoria.luz], [25, 50, 75]);
+  assert.deepEqual(e.categorias.filter(c => c.propia).map(c => c.nombre), ['plantas', 'Tenis']);
 });

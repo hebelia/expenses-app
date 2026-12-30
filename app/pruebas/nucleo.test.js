@@ -15,7 +15,7 @@ function app(red = () => { throw new Error('sin red'); }, ahora = '2026-12-27T15
   const g = crearMovilFalso(red);
   const reloj = { t: ahora };
   const f = new Function('Movil', 'reloj', codigo + `;ahora_ = () => reloj.t ? new Date(reloj.t) : new Date();
-    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
+    return { sincronizar, enSegundoPlano, avisar, apiEstado, apiCategorizar, apiLimite, apiGuardarClave, apiAjustes, apiSincronizar, apiPersona, apiImportar, apiSueldo, apiSueldoMes, apiMeta, apiMano, apiManoBorrar, apiDistintos, apiPago, apiPartir, apiEmpezar, apiCategoria, separarCategorias_, guardar_, ponerProp_, aplicarSueldo_, leer_, props_, csv_, numero_, clasificar_ };`);
   return Object.assign(f(g, reloj), { g, reloj });
 }
 const pago = (id, x = {}) => ({ id, status: 'approved', date_approved: '2026-12-20T15:00:00.000-04:00', transaction_amount: 1000, transaction_amount_refunded: 0, currency_id: 'ARS', description: 'Carrefour', operation_type: 'regular_payment', collector_id: 55, payer: { id: '777' }, ...x });
@@ -170,7 +170,7 @@ test('avisa una sola vez por las mismas dudas', async () => {
 test('categorías por nombre', async () => {
   const a = app();
   const c = (descripcion, x = {}) => a.clasificar_({ descripcion, rubro: '', operacion: 'regular_payment', tipo: 'sale', contraparte: '1', ...x }, {})[0];
-  assert.equal(c('SUBE recarga'), 'transporte');
+  assert.equal(c('SUBE recarga'), 'colectivo');
   assert.equal(c('Panadería Los Ángeles'), 'comida');
   assert.equal(c('Barbara Gomez'), '');
   assert.equal(c('Juan Pérez', { operacion: 'money_transfer' }), '');
@@ -619,11 +619,11 @@ test('trimestres y semestres: sus fechas, con qué se comparan y qué se concluy
   assert.equal(a.apiEstado('2026-S3').periodo.tipo, 'mes');
   const c = t.conclusiones.map(x => x.titulo).join('|');
   assert.match(c, /300% más/);
-  assert.match(c, /Casa y servicios subió \$3\.000/);
+  assert.match(c, /Servicios subió \$3\.000/);
   assert.match(c, /El mayor gasto: \$3\.000/);
 });
 
-test('empezar de cero deja atrás lo viejo sin borrarlo, aunque se vuelva a leer', async () => {
+test('empezar de cero deja el saldo en 0 y no pregunta por lo viejo, pero lo sigue mostrando', async () => {
   const s = { busqueda: [pago(1, { ...TRANSF, collector_id: 90 }), pago(2, { date_approved: '2026-12-27T10:00:00.000-03:00' })] };
   const a = app(mpFalso(s));
   await a.apiGuardarClave(TOKEN);
@@ -631,16 +631,52 @@ test('empezar de cero deja atrás lo viejo sin borrarlo, aunque se vuelva a leer
   const p = a.apiPersona({ nombre: 'Beto', regla: 'mitades' }).personas[0].id;
   a.apiPago({ persona: p, monto: 5000, dia: '2026-12-20', deuda: true, quien: 'otro' });
   a.apiMano({ monto: 300, dia: '2026-12-27', categoria: 'super', nombre: 'Antes' });
-  assert.throws(() => a.apiEmpezar({ desde: '2026-12-27T23:00', gastos: true }), /ya pasó/);
+  assert.throws(() => a.apiEmpezar({ desde: '2026-12-27T23:00', preguntas: true }), /ya pasó/);
   a.reloj.t = '2026-12-27T16:00:00Z';
-  let e = a.apiEmpezar({ desde: '2026-12-27T12:30', gastos: true, saldo: true });
-  assert.deepEqual([e.sale, e.movimientos.length, e.preguntas.length, e.saldos[p] || 0], [0, 0, 0, 0]);
+  let e = a.apiEmpezar({ desde: '2026-12-27T12:30', preguntas: true, saldo: true });
+  assert.deepEqual([e.sale, e.movimientos.length, e.preguntas.length, e.saldos[p] || 0], [2300, 4, 0, 0]);
+  assert.equal(e.logros[0].avance, 1, 'lo que no se pregunta no falta');
   // Lo nuevo sí cuenta, aunque sea del mismo día o de monto igual a algo viejo.
   s.busqueda.push(pago(3, { ...TRANSF, collector_id: 91, transaction_amount: 700, date_approved: '2026-12-27T12:40:00.000-03:00' }));
   await a.sincronizar();
   e = a.apiMano({ monto: 1000, dia: '2026-12-27', categoria: 'super', reparto: 'persona:' + p });
-  assert.deepEqual([e.sale, e.movimientos.length, e.preguntas.length, e.saldos[p]], [1200, 2, 1, 500]);
-  assert.throws(() => a.apiMano({ monto: 10, dia: '2026-12-26', categoria: 'super' }), /Empezaste de cero el 27\/12/);
-  e = a.apiEmpezar({ deshacer: true });
-  assert.ok(e.saldos[p] === 5500 && e.movimientos.some(m => m.nombre === 'Antes') && !e.hayCero);
+  assert.deepEqual([e.sale, e.movimientos.length, e.preguntas.length, e.saldos[p]], [3500, 6, 1, 500]);
+  assert.throws(() => a.apiPago({ persona: p, monto: 10, dia: '2026-12-26' }), /de cero el 27\/12/);
+  a.apiManoBorrar({ clave: a.apiMano({ monto: 10, dia: '2026-12-26', categoria: 'super', nombre: 'Viejo' }).movimientos.find(m => m.nombre === 'Viejo').clave });
+  e = a.apiEmpezar({ deshacer: true, preguntas: true });
+  assert.deepEqual([e.preguntas.length, e.saldos[p]], [2, 500], 'cada cosa se deshace por separado');
+  e = a.apiEmpezar({ deshacer: true, saldo: true });
+  assert.deepEqual([e.saldos[p], e.cero, e.saldoCero], [5500, '', '']);
+});
+
+test('las categorías separadas toman lo que ya estaba, y el límite viejo sigue para todo el grupo', () => {
+  const a = app();
+  a.apiAjustes({ sinMp: true });
+  const p = a.apiPersona({ nombre: 'Beto', regla: 'mitades', categorias: ['casa'] }).personas[0].id;
+  [['Luz de casa', 'casa'], ['Alquiler y expensas', 'casa'], ['Seguro alquiler', 'casa'], ['Ferretería', 'casa'], ['Bondi', 'transporte'], ['Luz', 'otros']].forEach(([nombre, categoria], i) => a.apiMano({ dia: '2026-12-10', monto: 100 + i, nombre, categoria }));
+  a.apiLimite({ categoria: 'casa', monto: 300 });
+  a.guardar_('personas', a.leer_('personas').map(x => ({ ...x, categorias: ['casa'] })));
+  a.separarCategorias_();
+  const e = a.apiEstado(), de = Object.fromEntries(e.movimientos.map(m => [m.nombre, m.categoria]));
+  assert.deepEqual(de, { 'Luz de casa': 'luz', 'Alquiler y expensas': 'casa', 'Seguro alquiler': 'seguro', Ferretería: 'hogar', Bondi: 'colectivo', Luz: 'otros' });
+  assert.ok(e.personas[0].categorias.includes('luz') && !e.personas[0].categorias.includes('uber'));
+  assert.deepEqual([e.limites[0].va, e.limites[0].todo], [406, true]);
+  assert.match(e.consejos.map(c => c.titulo).join(), /La casa: pasaste tu límite/);
+  a.apiMano({ dia: '2026-11-10', monto: 80, nombre: 'Luz', categoria: 'luz', reparto: 'persona:' + p });
+  assert.deepEqual(a.apiEstado().historia.luz, [{ mes: '2026-11', monto: 80 }, { mes: '2026-12', monto: 100 }]);
+});
+
+test('una categoría propia se crea, se usa, se cambia y se borra', () => {
+  const a = app();
+  a.apiAjustes({ sinMp: true });
+  assert.throws(() => a.apiCategoria({ nombre: 'luz' }), /Ya existe/);
+  assert.throws(() => a.apiCategoria({ nombre: ' ' }), /nombre/);
+  const id = a.apiCategoria({ nombre: 'Tenis', icono: 'fitness_center', color: 'lima' }).creada;
+  let e = a.apiMano({ dia: '2026-12-10', monto: 500, categoria: id });
+  assert.deepEqual([e.porCategoria[id], e.movimientos[0].nombre], [500, 'Tenis']);
+  e = a.apiCategoria({ id, nombre: 'Pádel', icono: '<b>', color: 'x' });
+  const c = e.categorias.find(x => x.id === id);
+  assert.deepEqual([c.nombre, c.icono, c.color], ['Pádel', 'category', 'azul']);
+  e = a.apiCategoria({ id, quitar: true });
+  assert.ok(e.porCategoria.otros === 500 && !e.categorias.some(x => x.id === id));
 });
